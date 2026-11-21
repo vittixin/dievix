@@ -211,6 +211,8 @@ type
 
     [Test]
     procedure Test54_SaveDie_AutoGeneratesSerialIfEmpty;
+    [Test]
+    procedure DeletePolicyRefusals;
   private
     function CreateAndSaveTestDie(
       const ASerial: string;
@@ -432,7 +434,7 @@ begin
     Assert.AreEqual(3.000, Die.AroundGapMm, 0.0001, 'Computed gap must be exactly 3.000 mm');
     Assert.AreEqual('APPROVED', Die.GapPolicyStatus, 'Gap status must be APPROVED');
   finally
-    FDieService.DeleteDie(SavedID);
+    FDieService.DeleteDie(SavedID, True);
   end;
 end;
 
@@ -465,7 +467,7 @@ begin
     Assert.AreEqual(2.900, Die.AroundGapMm, 0.001, 'Around gap must be 2.900 mm');
     Assert.AreEqual('Approved for legacy flexo printing job on 96T', Die.OverrideReason, 'Override reason must persist');
   finally
-    FDieService.DeleteDie(SavedID);
+    FDieService.DeleteDie(SavedID, True);
   end;
 end;
 
@@ -527,7 +529,7 @@ begin
     Assert.AreEqual(3175, Die.PitchUm, 'Historical pitch snapshot must be 3175 um');
     Assert.AreEqual(304.800, Die.RepeatMm, 0.001, 'Repeat must be calculated from historical snapshot');
   finally
-    FDieService.DeleteDie(SavedID);
+    FDieService.DeleteDie(SavedID, True);
   end;
 end;
 
@@ -731,7 +733,7 @@ begin
     Assert.AreEqual('OVAL', Die.Shape, 'Shape must be OVAL');
     Assert.AreEqual('FLEXIBLE', Die.CutType, 'Cut type must be FLEXIBLE');
   finally
-    FDieService.DeleteDie(SavedID);
+    FDieService.DeleteDie(SavedID, True);
   end;
 end;
 
@@ -799,7 +801,7 @@ var
   Die: TDie;
 begin
   Assert.IsTrue(FTestDieID > 0, 'TestDieID must be set');
-  DeletedOK := FDieService.DeleteDie(FTestDieID);
+  DeletedOK := FDieService.DeleteDie(FTestDieID, True);
   Assert.IsTrue(DeletedOK, 'DeleteDie must return True');
 
   Die := FDieService.GetDieByID(FTestDieID);
@@ -823,7 +825,7 @@ var
 begin
   Existing := FDieService.GetDieBySerial(ASerial);
   if Existing.ID > 0 then
-    FDieService.DeleteDie(Existing.ID);
+    FDieService.DeleteDie(Existing.ID, True);
 
   Die := TDie.CreateNew(ASerial, ATeeth, AAroundMm, AAcrossMm, AAroundUps, AAcrossUps);
   Die.CustomerID := FTestCustID;
@@ -859,7 +861,7 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -895,7 +897,7 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -931,7 +933,7 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -972,7 +974,7 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -1011,8 +1013,8 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieA_ID);
-    FDieService.DeleteDie(DieB_ID);
+    FDieService.DeleteDie(DieA_ID, True);
+    FDieService.DeleteDie(DieB_ID, True);
   end;
 end;
 
@@ -1060,7 +1062,7 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -1103,7 +1105,7 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -1145,10 +1147,10 @@ begin
       Results.Free;
     end;
   finally
-    FDieService.DeleteDie(DieIn1_ID);
-    FDieService.DeleteDie(DieOut1_ID);
-    FDieService.DeleteDie(DieIn2_ID);
-    FDieService.DeleteDie(DieOut2_ID);
+    FDieService.DeleteDie(DieIn1_ID, True);
+    FDieService.DeleteDie(DieOut1_ID, True);
+    FDieService.DeleteDie(DieIn2_ID, True);
+    FDieService.DeleteDie(DieOut2_ID, True);
   end;
 end;
 
@@ -1200,9 +1202,9 @@ begin
       Page1.Free;
     end;
   finally
-    FDieService.DeleteDie(Die1_ID);
-    FDieService.DeleteDie(Die2_ID);
-    FDieService.DeleteDie(Die3_ID);
+    FDieService.DeleteDie(Die1_ID, True);
+    FDieService.DeleteDie(Die2_ID, True);
+    FDieService.DeleteDie(Die3_ID, True);
   end;
 end;
 
@@ -1540,7 +1542,7 @@ begin
     Qry.Free;
   end;
 
-  FDieService.DeleteDie(Die.ID);
+  FDieService.DeleteDie(Die.ID, True);
 end;
 
 procedure TDieVixDieTests.Test46_PermanentDeletionBehaviorForUnreferencedDisposableDie;
@@ -1589,7 +1591,7 @@ begin
     Assert.AreEqual(OriginalDie.StatusCode, AfterDie.StatusCode, 'Die status must not change after failed operation');
     Assert.AreEqual(OriginalDie.Version, AfterDie.Version, 'Die version must not increment after failed operation');
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -1856,6 +1858,28 @@ begin
   finally
     if SavedID > 0 then
       FDieService.PermanentlyDeleteDie(SavedID, True);
+  end;
+end;
+
+procedure TDieVixDieTests.DeletePolicyRefusals;
+var
+  Die: TDie;
+  ID: Integer;
+  Reason: string;
+begin
+  Die := TDie.CreateNew('ZZTEST-PH3-DELETEPOLICY', 96, 98, 40, 3, 1);
+  ID := FDieRepo.Insert(Die);
+  try
+    FConn.ExecSQL('UPDATE DIE SET TOTAL_RUN_METRES = 1 WHERE ID = ' + IntToStr(ID));
+    Assert.IsFalse(FDieRepo.CanPermanentlyDelete(ID, Reason));
+    Assert.WillRaise(procedure begin FDieRepo.PermanentlyDelete(ID); end, EDieVixValidationException);
+    FConn.ExecSQL('UPDATE DIE SET TOTAL_RUN_METRES = 0, STATUS_CODE = ''IN_USE'' WHERE ID = ' + IntToStr(ID));
+    Assert.IsFalse(FDieRepo.CanPermanentlyDelete(ID, Reason));
+    Assert.WillRaise(procedure begin FDieRepo.PermanentlyDelete(ID); end, EDieVixValidationException);
+    Assert.WillRaise(procedure begin FDieService.DeleteDie(ID, False); end, EDieVixValidationException);
+  finally
+    FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
+    FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(ID));
   end;
 end;
 

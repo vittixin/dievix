@@ -67,7 +67,7 @@ type
 
     { Persistence & Transactional Actions }
     function SaveDie(var ADie: TDie; const AOperator: string = ''): Integer;
-    function DeleteDie(const AID: Integer): Boolean;
+    function DeleteDie(const AID: Integer; const AAuthorized: Boolean): Boolean;
     function ArchiveDie(
       const AID: Integer;
       const AReason: string;
@@ -357,9 +357,9 @@ begin
   end;
 end;
 
-function TDieService.DeleteDie(const AID: Integer): Boolean;
+function TDieService.DeleteDie(const AID: Integer; const AAuthorized: Boolean): Boolean;
 begin
-  Result := PermanentlyDeleteDie(AID, True);
+  Result := PermanentlyDeleteDie(AID, AAuthorized);
 end;
 
 function TDieService.ArchiveDie(

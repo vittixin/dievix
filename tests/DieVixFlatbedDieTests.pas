@@ -107,6 +107,8 @@ type
     procedure Test21_SaveFlatbedDie_AutoGeneratesSerialIfEmpty;
     [Test]
     procedure StatusAndLocationConcurrencyAndRollback;
+    [Test]
+    procedure DeletePolicyRefusals;
   end;
 
 implementation
@@ -618,6 +620,27 @@ begin
       FConn.ExecSQL('DROP TRIGGER ZZTEST_FB_AUDIT_FAIL');
       FConn.ExecSQL('DROP EXCEPTION ZZTEST_FB_FAIL');
     end;
+  finally
+    FConn.ExecSQL('DELETE FROM FLATBED_DIE_AUDIT_LOG WHERE FLATBED_DIE_ID = ' + IntToStr(ID));
+    FConn.ExecSQL('DELETE FROM FLATBED_DIE WHERE ID = ' + IntToStr(ID));
+  end;
+end;
+
+procedure TDieVixFlatbedDieTests.DeletePolicyRefusals;
+var
+  Die: TFlatbedDie;
+  ID: Integer;
+  Reason: string;
+begin
+  Die := TFlatbedDie.CreateNew('ZZTEST-FB-DELETEPOLICY', 'ROLL_FORM', 50, 40, 1, 1);
+  ID := FFlatbedRepo.Insert(Die);
+  try
+    FConn.ExecSQL('UPDATE FLATBED_DIE SET TOTAL_IMPRESSIONS = 1 WHERE ID = ' + IntToStr(ID));
+    Assert.IsFalse(FFlatbedRepo.CanPermanentlyDelete(ID, Reason));
+    Assert.WillRaise(procedure begin FFlatbedRepo.PermanentlyDelete(ID); end, EDieVixValidationException);
+    FConn.ExecSQL('UPDATE FLATBED_DIE SET TOTAL_IMPRESSIONS = 0, STATUS_CODE = ''IN_USE'' WHERE ID = ' + IntToStr(ID));
+    Assert.IsFalse(FFlatbedRepo.CanPermanentlyDelete(ID, Reason));
+    Assert.WillRaise(procedure begin FFlatbedRepo.PermanentlyDelete(ID); end, EDieVixValidationException);
   finally
     FConn.ExecSQL('DELETE FROM FLATBED_DIE_AUDIT_LOG WHERE FLATBED_DIE_ID = ' + IntToStr(ID));
     FConn.ExecSQL('DELETE FROM FLATBED_DIE WHERE ID = ' + IntToStr(ID));

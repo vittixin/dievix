@@ -629,7 +629,7 @@ begin
 
     Assert.IsTrue(FoundMatch, '98T candidate must be evaluated and matched');
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -668,8 +668,8 @@ begin
       Matches.Free;
     end;
   finally
-    FDieService.DeleteDie(DieA_ID);
-    FDieService.DeleteDie(DieB_ID);
+    FDieService.DeleteDie(DieA_ID, True);
+    FDieService.DeleteDie(DieB_ID, True);
   end;
 end;
 
@@ -704,7 +704,7 @@ begin
       Matches.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 
@@ -732,7 +732,7 @@ begin
       Matches.Free;
     end;
   finally
-    FDieService.DeleteDie(DieID);
+    FDieService.DeleteDie(DieID, True);
   end;
 end;
 

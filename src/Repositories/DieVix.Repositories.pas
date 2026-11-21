@@ -1714,7 +1714,7 @@ begin
   Qry := CreateQuery;
   try
     // 1. Verify die exists
-    Qry.SQL.Text := 'SELECT SERIAL_NO, COALESCE(TOTAL_RUN_METRES, 0) AS RUN_M FROM DIE WHERE ID = :ID';
+    Qry.SQL.Text := 'SELECT SERIAL_NO, STATUS_CODE, COALESCE(TOTAL_RUN_METRES, 0) AS RUN_M FROM DIE WHERE ID = :ID';
     Qry.ParamByName('ID').AsInteger := AID;
     Qry.Open;
     if Qry.IsEmpty then
@@ -1724,6 +1724,11 @@ begin
     end;
     Serial := Qry.FieldByName('SERIAL_NO').AsString;
     RunMetres := Qry.FieldByName('RUN_M').AsInteger;
+    if (RunMetres > 0) or SameText(Qry.FieldByName('STATUS_CODE').AsString, 'IN_USE') then
+    begin
+      ARefusalReason := 'Die has production usage or is IN_USE. Archive instead.';
+      Exit;
+    end;
     Qry.Close;
 
     // 2. Check historical staging import dependency
@@ -1772,12 +1777,15 @@ var
   Qry: TFDQuery;
   Conn: TFDConnection;
   SerialNo: string;
+  RefusalReason: string;
 begin
   Result := False;
   Conn := GetConn;
   if not Conn.InTransaction then
     Conn.StartTransaction;
   try
+    if not CanPermanentlyDelete(AID, RefusalReason) then
+      raise EDieVixValidationException.Create(RefusalReason);
     Qry := CreateQuery;
     try
       // 1. Fetch serial number before deleting die
@@ -3179,7 +3187,7 @@ begin
   Result := False;
   Qry := CreateQuery;
   try
-    Qry.SQL.Text := 'SELECT SERIAL_NO, COALESCE(TOTAL_IMPRESSIONS, 0) AS IMP FROM FLATBED_DIE WHERE ID = :ID';
+    Qry.SQL.Text := 'SELECT SERIAL_NO, STATUS_CODE, COALESCE(TOTAL_IMPRESSIONS, 0) AS IMP FROM FLATBED_DIE WHERE ID = :ID';
     Qry.ParamByName('ID').AsInteger := AID;
     Qry.Open;
     if Qry.IsEmpty then
@@ -3189,6 +3197,11 @@ begin
     end;
     Serial := Qry.FieldByName('SERIAL_NO').AsString;
     Impressions := Qry.FieldByName('IMP').AsInteger;
+    if SameText(Qry.FieldByName('STATUS_CODE').AsString, 'IN_USE') then
+    begin
+      ARefusalReason := 'Flatbed die is IN_USE. Archive instead.';
+      Exit;
+    end;
     Qry.Close;
 
     if Impressions > 0 then
@@ -3211,12 +3224,15 @@ var
   Qry: TFDQuery;
   Conn: TFDConnection;
   SerialNo: string;
+  RefusalReason: string;
 begin
   Result := False;
   Conn := GetConn;
   if not Conn.InTransaction then
     Conn.StartTransaction;
   try
+    if not CanPermanentlyDelete(AID, RefusalReason) then
+      raise EDieVixValidationException.Create(RefusalReason);
     Qry := CreateQuery;
     try
       SerialNo := '';
