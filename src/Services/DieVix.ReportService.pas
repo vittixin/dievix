@@ -609,7 +609,7 @@ begin
     if Trim(AFilter.StorageLocation) <> '' then
       Sql := Sql + ' AND (UPPER(D.STORAGE_LOCATION) LIKE :LOC) ';
     if AFilter.OnlySub3mm then
-      Sql := Sql + ' AND (D.AROUND_GAP_UM < (SELECT COALESCE(CAST(SETTING_VALUE AS BIGINT), 3000) FROM APP_SETTING WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM'')) ';
+      Sql := Sql + ' AND (D.AROUND_GAP_UM < (SELECT CAST(SETTING_VALUE AS BIGINT) FROM APP_SETTING WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM'')) ';
 
     if AFilter.ActiveOnly then
       Sql := Sql + ' AND (D.STATUS_CODE IN (SELECT CODE FROM DIE_STATUS WHERE IS_USABLE = 1)) '
@@ -686,7 +686,7 @@ begin
     if Trim(AFilter.StorageLocation) <> '' then
       Sql := Sql + ' AND (UPPER(D.STORAGE_LOCATION) LIKE :LOC) ';
     if AFilter.OnlySub3mm then
-      Sql := Sql + ' AND (D.AROUND_GAP_UM < (SELECT COALESCE(CAST(SETTING_VALUE AS BIGINT), 3000) FROM APP_SETTING WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM'')) ';
+      Sql := Sql + ' AND (D.AROUND_GAP_UM < (SELECT CAST(SETTING_VALUE AS BIGINT) FROM APP_SETTING WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM'')) ';
 
     if AFilter.ActiveOnly then
       Sql := Sql + ' AND (D.STATUS_CODE IN (SELECT CODE FROM DIE_STATUS WHERE IS_USABLE = 1)) '
@@ -763,7 +763,7 @@ begin
     if Trim(AFilter.StorageLocation) <> '' then
       Sql := Sql + ' AND (UPPER(D.STORAGE_LOCATION) LIKE :LOC) ';
     if AFilter.OnlySub3mm then
-      Sql := Sql + ' AND (D.AROUND_GAP_UM < (SELECT COALESCE(CAST(SETTING_VALUE AS BIGINT), 3000) FROM APP_SETTING WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM'')) ';
+      Sql := Sql + ' AND (D.AROUND_GAP_UM < (SELECT CAST(SETTING_VALUE AS BIGINT) FROM APP_SETTING WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM'')) ';
 
     if AFilter.ActiveOnly then
       Sql := Sql + ' AND (D.STATUS_CODE IN (SELECT CODE FROM DIE_STATUS WHERE IS_USABLE = 1)) '

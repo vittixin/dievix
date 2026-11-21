@@ -16,6 +16,8 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
+  System.Zip,
+  System.Generics.Collections,
   DUnitX.TestFramework,
   FireDAC.Comp.Client,
   DieVix.Domain,
@@ -90,6 +92,9 @@ type
 
     [Test]
     procedure Test13_FlatbedEmbeddedFallback;
+
+    [Test]
+    procedure LiveGapPolicyAfterSettingsChange;
   end;
 
 implementation
@@ -584,6 +589,75 @@ begin
     Assert.IsTrue(TFile.Exists(OutPdf), 'Flatbed PDF using fallback template was not generated');
   finally
     RepSvc.Free;
+  end;
+end;
+
+procedure TDieVixReportTests.LiveGapPolicyAfterSettingsChange;
+var
+  Die: TDie;
+  ID, I: Integer;
+  OldMin, OldHard: string;
+  Filter: TDieSearchFilter;
+  Dies: TList<TDie>;
+  Q: TFDQuery;
+  Zip: TZipFile;
+  Bytes: TBytes;
+  Found: Boolean;
+  OutFile: string;
+begin
+  OldMin := FSettingRepo.GetValue('MIN_AROUND_GAP_UM');
+  OldHard := FSettingRepo.GetValue('HARD_BLOCK_GAP_UM');
+  ID := 0;
+  try
+    FSettingRepo.SetValue('MIN_AROUND_GAP_UM', '3000');
+    FSettingRepo.SetValue('HARD_BLOCK_GAP_UM', '0');
+    Die := TDie.CreateNew('ZZTEST-REP-LIVE', 96, 98.8, 40, 3, 1);
+    Die.OverrideReason := 'Approved trial at 2.8 mm';
+    ID := FDieService.SaveDie(Die, 'ReportTestRunner');
+    FSettingRepo.SetValue('MIN_AROUND_GAP_UM', '2800');
+    Q := TFDQuery.Create(nil);
+    try
+      Q.Connection := FConn;
+      Q.Open('SELECT AROUND_GAP_UM, GAP_POLICY_STATUS FROM V_DIE_CATALOG WHERE ID = ' + IntToStr(ID));
+      Assert.AreEqual(Int64(2800), Q.FieldByName('AROUND_GAP_UM').AsLargeInt);
+      Assert.AreEqual('APPROVED', Q.FieldByName('GAP_POLICY_STATUS').AsString);
+    finally
+      Q.Free;
+    end;
+    Filter := TDieSearchFilter.Default;
+    Filter.SearchText := Die.SerialNo;
+    Filter.OnlySub3mm := True;
+    Dies := FDieRepo.Search(Filter);
+    try
+      Assert.AreEqual(0, Dies.Count, 'At the live minimum the warning filter excludes the die');
+    finally
+      Dies.Free;
+    end;
+    Filter.OnlySub3mm := False;
+    OutFile := TPath.Combine(FOutDir, 'LivePolicy.xlsx');
+    Assert.IsTrue(FReportService.ExportRegisterCatalogXlsx(Filter, OutFile));
+    Zip := TZipFile.Create;
+    try
+      Zip.Open(OutFile, zmRead);
+      Found := False;
+      for I := 0 to Zip.FileCount - 1 do
+        if ExtractFileExt(Zip.FileNames[I]) = '.xml' then
+        begin
+          Zip.Read(Zip.FileNames[I], Bytes);
+          Found := Found or TEncoding.UTF8.GetString(Bytes).Contains('APPROVED');
+        end;
+      Assert.IsTrue(Found, 'Report must use the live approved status');
+    finally
+      Zip.Free;
+    end;
+  finally
+    FSettingRepo.SetValue('MIN_AROUND_GAP_UM', OldMin);
+    FSettingRepo.SetValue('HARD_BLOCK_GAP_UM', OldHard);
+    if ID > 0 then
+    begin
+      FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
+      FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(ID));
+    end;
   end;
 end;
 
