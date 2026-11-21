@@ -147,7 +147,7 @@ begin
       '  CAST(M.MIN_WEB_WIDTH_MM AS VARCHAR(10)) || '' - '' || CAST(M.MAX_WEB_WIDTH_MM AS VARCHAR(10)) || '' mm'' AS WEB_WIDTH_RANGE, ' +
       '  CS.TEETH, ' +
       '  CASE ' +
-      '    WHEN CS.PITCH_UM = ' + IntToStr(STANDARD_PITCH_UM) + ' THEN ''3.175 mm (1/8")'' ' +
+      '    WHEN CS.PITCH_UM = ' + IntToStr(STANDARD_PITCH_UM) + ' THEN ''' + FormatFloat('0.000', UmToMm(STANDARD_PITCH_UM), TFormatSettings.Invariant) + ' mm (1/8")'' ' +
       '    ELSE CAST(CAST(CS.PITCH_UM / 1000.0 AS NUMERIC(9,3)) AS VARCHAR(20)) || '' mm'' ' +
       '  END AS PITCH_DESC, ' +
       '  CS.REPEAT_MM, ' +

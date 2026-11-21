@@ -20,9 +20,16 @@ uses
   DieVix.ConnectionManager,
   DieVix.Repositories,
   DieVix.FlatbedDieService,
-  DieVix.CalculationEngine;
+  DieVix.CalculationEngine,
+  frmFlatbedDieEditor;
 
 type
+  TConflictEditor = class(TfrmFlatbedDieEditor)
+  public
+    AskedToReload: Boolean;
+    function ConfirmReloadAfterConflict: Boolean; override;
+  end;
+
   [TestFixture]
   TDieVixFlatbedDieTests = class
   private
@@ -109,6 +116,7 @@ type
     procedure StatusAndLocationConcurrencyAndRollback;
     [Test]
     procedure DeletePolicyRefusals;
+    [Test] procedure EditorReloadsAfterVersionConflict;
   end;
 
 implementation
@@ -616,6 +624,10 @@ begin
         FFlatbedRepo.ChangeStatus(ID, 'AVAILABLE', '', 'Test', Die.Version);
       end);
       Assert.AreEqual('IN_USE', FFlatbedRepo.GetByID(ID).StatusCode);
+      Die.StatusCode := 'AVAILABLE';
+      Assert.WillRaise(procedure begin FFlatbedRepo.Update(Die); end);
+      Assert.AreEqual('IN_USE',FFlatbedRepo.GetByID(ID).StatusCode);
+      Assert.AreEqual(Die.Version,FFlatbedRepo.GetByID(ID).Version);
     finally
       FConn.ExecSQL('DROP TRIGGER ZZTEST_FB_AUDIT_FAIL');
       FConn.ExecSQL('DROP EXCEPTION ZZTEST_FB_FAIL');
@@ -635,6 +647,7 @@ begin
   Die := TFlatbedDie.CreateNew('ZZTEST-FB-DELETEPOLICY', 'ROLL_FORM', 50, 40, 1, 1);
   ID := FFlatbedRepo.Insert(Die);
   try
+    Assert.WillRaise(procedure begin FFlatbedService.DeleteFlatbedDie(ID,False); end,EDieVixValidationException);
     FConn.ExecSQL('UPDATE FLATBED_DIE SET TOTAL_IMPRESSIONS = 1 WHERE ID = ' + IntToStr(ID));
     Assert.IsFalse(FFlatbedRepo.CanPermanentlyDelete(ID, Reason));
     Assert.WillRaise(procedure begin FFlatbedRepo.PermanentlyDelete(ID); end, EDieVixValidationException);
@@ -644,6 +657,40 @@ begin
   finally
     FConn.ExecSQL('DELETE FROM FLATBED_DIE_AUDIT_LOG WHERE FLATBED_DIE_ID = ' + IntToStr(ID));
     FConn.ExecSQL('DELETE FROM FLATBED_DIE WHERE ID = ' + IntToStr(ID));
+  end;
+end;
+
+function TConflictEditor.ConfirmReloadAfterConflict: Boolean;
+begin
+  AskedToReload := True;
+  Result := True;
+end;
+
+procedure TDieVixFlatbedDieTests.EditorReloadsAfterVersionConflict;
+var
+  Die: TFlatbedDie;
+  ID: Integer;
+  Editor: TConflictEditor;
+begin
+  Die := TFlatbedDie.CreateNew('ZZTEST-FB-UI-CONFLICT','ROLL_FORM',50,40,1,1);
+  ID := FFlatbedRepo.Insert(Die);
+  try
+    Die := FFlatbedRepo.GetByID(ID);
+    Editor := TConflictEditor.Create(nil);
+    try
+      Editor.FlatbedService := FFlatbedService;
+      Editor.InitForEdit(Die);
+      FFlatbedRepo.ChangeStatus(ID,'IN_USE','','Test',Die.Version);
+      Editor.edtDescription.Text := 'Stale edit';
+      Editor.btnSaveClick(nil);
+      Assert.IsTrue(Editor.AskedToReload,'UI must catch the concurrency exception and offer reload');
+      Assert.AreEqual('IN_USE',Editor.cmbStatus.Text);
+      Assert.AreNotEqual('Stale edit',Editor.edtDescription.Text);
+      Assert.AreEqual('IN_USE',FFlatbedRepo.GetByID(ID).StatusCode);
+    finally Editor.Free; end;
+  finally
+    FConn.ExecSQL('DELETE FROM FLATBED_DIE_AUDIT_LOG WHERE FLATBED_DIE_ID = '+IntToStr(ID));
+    FConn.ExecSQL('DELETE FROM FLATBED_DIE WHERE ID = '+IntToStr(ID));
   end;
 end;
 

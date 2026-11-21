@@ -477,6 +477,12 @@ begin
     FIsSmartSearchActive := False;
     ReloadData;
   except
+    on E: EDieVixConcurrencyException do
+    begin
+      MessageDlg('This tooling changed. Reloading the register; review it before archiving again.', mtWarning, [mbOK], 0);
+      FIsSmartSearchActive := False;
+      ReloadData;
+    end;
     on E: Exception do
       MessageDlg('Archive failed: ' + E.Message, mtError, [mbOK], 0);
   end;
@@ -503,6 +509,12 @@ begin
     FIsSmartSearchActive := False;
     ReloadData;
   except
+    on E: EDieVixConcurrencyException do
+    begin
+      MessageDlg('This tooling changed. Reloading the register; review it before restoring again.', mtWarning, [mbOK], 0);
+      FIsSmartSearchActive := False;
+      ReloadData;
+    end;
     on E: Exception do
       MessageDlg('Restore failed: ' + E.Message, mtError, [mbOK], 0);
   end;

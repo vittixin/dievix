@@ -1236,8 +1236,6 @@ begin
     Result.GapStatus := Qry.FieldByName('GAP_STATUS').AsString
   else
     Result.GapStatus := Result.GapPolicyStatus;
-  if Result.GapPolicyStatus = '' then
-    Result.GapPolicyStatus := Result.GapStatus;
 
   if not Qry.FieldByName('PURCHASE_DATE').IsNull then
     Result.PurchaseDate := Qry.FieldByName('PURCHASE_DATE').AsDateTime
@@ -3066,129 +3064,145 @@ function TFlatbedDieRepository.Update(const ADie: TFlatbedDie): Boolean;
 var
   Qry: TFDQuery;
   Audit: TFlatbedDieAuditEntry;
+  Conn: TFDConnection;
 begin
   Result := False;
-  Qry := CreateQuery;
+  Conn := GetConn;
+  if not Conn.InTransaction then
+    Conn.StartTransaction;
   try
-    Qry.SQL.Text :=
-      'UPDATE FLATBED_DIE SET ' +
-      '  SERIAL_NO = :SERIAL_NO, ' +
-      '  DESCRIPTION = :DESCRIPTION, ' +
-      '  CATEGORY = :CATEGORY, ' +
-      '  CUSTOMER_ID = :CUSTOMER_ID, ' +
-      '  MEDIA_ID = :MEDIA_ID, ' +
-      '  CUSTOMER_REF = :CUSTOMER_REF, ' +
-      '  SUPPLIER_REF = :SUPPLIER_REF, ' +
-      '  INTERNAL_REF = :INTERNAL_REF, ' +
-      '  AROUND_SIZE_MM = :AROUND_SIZE_MM, ' +
-      '  ACROSS_SIZE_MM = :ACROSS_SIZE_MM, ' +
-      '  AROUND_UPS = :AROUND_UPS, ' +
-      '  ACROSS_UPS = :ACROSS_UPS, ' +
-      '  AROUND_GAP_MM = :AROUND_GAP_MM, ' +
-      '  ACROSS_GAP_MM = :ACROSS_GAP_MM, ' +
-      '  CORNER_RADIUS_MM = :CORNER_RADIUS_MM, ' +
-      '  SHAPE = :SHAPE, ' +
-      '  PLATE_WIDTH_MM = :PLATE_WIDTH_MM, ' +
-      '  PLATE_LENGTH_MM = :PLATE_LENGTH_MM, ' +
-      '  MAX_FEED_STROKE_MM = :MAX_FEED_STROKE_MM, ' +
-      '  STORAGE_LOCATION = :STORAGE_LOCATION, ' +
-      '  STORAGE_RACK = :STORAGE_RACK, ' +
-      '  STORAGE_SHELF = :STORAGE_SHELF, ' +
-      '  STORAGE_BIN = :STORAGE_BIN, ' +
-      '  STATUS_CODE = :STATUS_CODE, ' +
-      '  PURCHASE_DATE = :PURCHASE_DATE, ' +
-      '  RECEIVED_DATE = :RECEIVED_DATE, ' +
-      '  DIE_MAKER = :DIE_MAKER, ' +
-      '  TOTAL_IMPRESSIONS = :TOTAL_IMPRESSIONS, ' +
-      '  NOTES = :NOTES, ' +
-      '  UPDATED_BY = :UPDATED_BY, ' +
-      '  UPDATED_AT = CURRENT_TIMESTAMP, ' +
-      '  VERSION = VERSION + 1 ' +
-      'WHERE ID = :ID AND VERSION = :ORIG_VER';
+    Qry := CreateQuery;
+    try
+      Qry.SQL.Text :=
+        'UPDATE FLATBED_DIE SET ' +
+        '  SERIAL_NO = :SERIAL_NO, ' +
+        '  DESCRIPTION = :DESCRIPTION, ' +
+        '  CATEGORY = :CATEGORY, ' +
+        '  CUSTOMER_ID = :CUSTOMER_ID, ' +
+        '  MEDIA_ID = :MEDIA_ID, ' +
+        '  CUSTOMER_REF = :CUSTOMER_REF, ' +
+        '  SUPPLIER_REF = :SUPPLIER_REF, ' +
+        '  INTERNAL_REF = :INTERNAL_REF, ' +
+        '  AROUND_SIZE_MM = :AROUND_SIZE_MM, ' +
+        '  ACROSS_SIZE_MM = :ACROSS_SIZE_MM, ' +
+        '  AROUND_UPS = :AROUND_UPS, ' +
+        '  ACROSS_UPS = :ACROSS_UPS, ' +
+        '  AROUND_GAP_MM = :AROUND_GAP_MM, ' +
+        '  ACROSS_GAP_MM = :ACROSS_GAP_MM, ' +
+        '  CORNER_RADIUS_MM = :CORNER_RADIUS_MM, ' +
+        '  SHAPE = :SHAPE, ' +
+        '  PLATE_WIDTH_MM = :PLATE_WIDTH_MM, ' +
+        '  PLATE_LENGTH_MM = :PLATE_LENGTH_MM, ' +
+        '  MAX_FEED_STROKE_MM = :MAX_FEED_STROKE_MM, ' +
+        '  STORAGE_LOCATION = :STORAGE_LOCATION, ' +
+        '  STORAGE_RACK = :STORAGE_RACK, ' +
+        '  STORAGE_SHELF = :STORAGE_SHELF, ' +
+        '  STORAGE_BIN = :STORAGE_BIN, ' +
+        '  STATUS_CODE = :STATUS_CODE, ' +
+        '  PURCHASE_DATE = :PURCHASE_DATE, ' +
+        '  RECEIVED_DATE = :RECEIVED_DATE, ' +
+        '  DIE_MAKER = :DIE_MAKER, ' +
+        '  TOTAL_IMPRESSIONS = :TOTAL_IMPRESSIONS, ' +
+        '  NOTES = :NOTES, ' +
+        '  UPDATED_BY = :UPDATED_BY, ' +
+        '  UPDATED_AT = CURRENT_TIMESTAMP, ' +
+        '  VERSION = VERSION + 1 ' +
+        'WHERE ID = :ID AND VERSION = :ORIG_VER';
 
-    Qry.ParamByName('SERIAL_NO').AsString := Trim(ADie.SerialNo);
-    Qry.ParamByName('DESCRIPTION').AsString := Trim(ADie.Description);
-    if SameText(Trim(ADie.Category), 'ROLL_FORM') or SameText(Trim(ADie.Category), 'ROLLFORM') then
-      Qry.ParamByName('CATEGORY').AsString := 'ROLL_FORM'
-    else
-      Qry.ParamByName('CATEGORY').AsString := 'SHEET_FORM';
+      Qry.ParamByName('SERIAL_NO').AsString := Trim(ADie.SerialNo);
+      Qry.ParamByName('DESCRIPTION').AsString := Trim(ADie.Description);
+      if SameText(Trim(ADie.Category), 'ROLL_FORM') or SameText(Trim(ADie.Category), 'ROLLFORM') then
+        Qry.ParamByName('CATEGORY').AsString := 'ROLL_FORM'
+      else
+        Qry.ParamByName('CATEGORY').AsString := 'SHEET_FORM';
 
-    if ADie.CustomerID > 0 then
-      Qry.ParamByName('CUSTOMER_ID').AsInteger := ADie.CustomerID
-    else
-      Qry.ParamByName('CUSTOMER_ID').Clear;
+      if ADie.CustomerID > 0 then
+        Qry.ParamByName('CUSTOMER_ID').AsInteger := ADie.CustomerID
+      else
+        Qry.ParamByName('CUSTOMER_ID').Clear;
 
-    if ADie.MediaID > 0 then
-      Qry.ParamByName('MEDIA_ID').AsInteger := ADie.MediaID
-    else
-      Qry.ParamByName('MEDIA_ID').Clear;
+      if ADie.MediaID > 0 then
+        Qry.ParamByName('MEDIA_ID').AsInteger := ADie.MediaID
+      else
+        Qry.ParamByName('MEDIA_ID').Clear;
 
-    Qry.ParamByName('CUSTOMER_REF').AsString := Trim(ADie.CustomerRef);
-    Qry.ParamByName('SUPPLIER_REF').AsString := Trim(ADie.SupplierRef);
-    Qry.ParamByName('INTERNAL_REF').AsString := Trim(ADie.InternalRef);
+      Qry.ParamByName('CUSTOMER_REF').AsString := Trim(ADie.CustomerRef);
+      Qry.ParamByName('SUPPLIER_REF').AsString := Trim(ADie.SupplierRef);
+      Qry.ParamByName('INTERNAL_REF').AsString := Trim(ADie.InternalRef);
 
-    Qry.ParamByName('AROUND_SIZE_MM').AsCurrency := ADie.AroundSizeMm;
-    Qry.ParamByName('ACROSS_SIZE_MM').AsCurrency := ADie.AcrossSizeMm;
-    Qry.ParamByName('AROUND_UPS').AsInteger := ADie.AroundUps;
-    Qry.ParamByName('ACROSS_UPS').AsInteger := ADie.AcrossUps;
-    Qry.ParamByName('AROUND_GAP_MM').AsCurrency := ADie.AroundGapMm;
-    Qry.ParamByName('ACROSS_GAP_MM').AsCurrency := ADie.AcrossGapMm;
-    Qry.ParamByName('CORNER_RADIUS_MM').AsCurrency := ADie.CornerRadiusMm;
-    Qry.ParamByName('SHAPE').AsString := Trim(ADie.Shape);
+      Qry.ParamByName('AROUND_SIZE_MM').AsCurrency := ADie.AroundSizeMm;
+      Qry.ParamByName('ACROSS_SIZE_MM').AsCurrency := ADie.AcrossSizeMm;
+      Qry.ParamByName('AROUND_UPS').AsInteger := ADie.AroundUps;
+      Qry.ParamByName('ACROSS_UPS').AsInteger := ADie.AcrossUps;
+      Qry.ParamByName('AROUND_GAP_MM').AsCurrency := ADie.AroundGapMm;
+      Qry.ParamByName('ACROSS_GAP_MM').AsCurrency := ADie.AcrossGapMm;
+      Qry.ParamByName('CORNER_RADIUS_MM').AsCurrency := ADie.CornerRadiusMm;
+      Qry.ParamByName('SHAPE').AsString := Trim(ADie.Shape);
 
-    if ADie.PlateWidthMm > 0 then
-      Qry.ParamByName('PLATE_WIDTH_MM').AsCurrency := ADie.PlateWidthMm
-    else
-      Qry.ParamByName('PLATE_WIDTH_MM').Clear;
+      if ADie.PlateWidthMm > 0 then
+        Qry.ParamByName('PLATE_WIDTH_MM').AsCurrency := ADie.PlateWidthMm
+      else
+        Qry.ParamByName('PLATE_WIDTH_MM').Clear;
 
-    if ADie.PlateLengthMm > 0 then
-      Qry.ParamByName('PLATE_LENGTH_MM').AsCurrency := ADie.PlateLengthMm
-    else
-      Qry.ParamByName('PLATE_LENGTH_MM').Clear;
+      if ADie.PlateLengthMm > 0 then
+        Qry.ParamByName('PLATE_LENGTH_MM').AsCurrency := ADie.PlateLengthMm
+      else
+        Qry.ParamByName('PLATE_LENGTH_MM').Clear;
 
-    if ADie.MaxFeedStrokeMm > 0 then
-      Qry.ParamByName('MAX_FEED_STROKE_MM').AsCurrency := ADie.MaxFeedStrokeMm
-    else
-      Qry.ParamByName('MAX_FEED_STROKE_MM').Clear;
+      if ADie.MaxFeedStrokeMm > 0 then
+        Qry.ParamByName('MAX_FEED_STROKE_MM').AsCurrency := ADie.MaxFeedStrokeMm
+      else
+        Qry.ParamByName('MAX_FEED_STROKE_MM').Clear;
 
-    Qry.ParamByName('STORAGE_LOCATION').AsString := Trim(ADie.StorageLocation);
-    Qry.ParamByName('STORAGE_RACK').AsString := Trim(ADie.StorageRack);
-    Qry.ParamByName('STORAGE_SHELF').AsString := Trim(ADie.StorageShelf);
-    Qry.ParamByName('STORAGE_BIN').AsString := Trim(ADie.StorageBin);
-    Qry.ParamByName('STATUS_CODE').AsString := Trim(ADie.StatusCode);
+      Qry.ParamByName('STORAGE_LOCATION').AsString := Trim(ADie.StorageLocation);
+      Qry.ParamByName('STORAGE_RACK').AsString := Trim(ADie.StorageRack);
+      Qry.ParamByName('STORAGE_SHELF').AsString := Trim(ADie.StorageShelf);
+      Qry.ParamByName('STORAGE_BIN').AsString := Trim(ADie.StorageBin);
+      Qry.ParamByName('STATUS_CODE').AsString := Trim(ADie.StatusCode);
 
-    if ADie.PurchaseDate > 0 then
-      Qry.ParamByName('PURCHASE_DATE').AsDate := Trunc(ADie.PurchaseDate)
-    else
-      Qry.ParamByName('PURCHASE_DATE').Clear;
+      if ADie.PurchaseDate > 0 then
+        Qry.ParamByName('PURCHASE_DATE').AsDate := Trunc(ADie.PurchaseDate)
+      else
+        Qry.ParamByName('PURCHASE_DATE').Clear;
 
-    if ADie.ReceivedDate > 0 then
-      Qry.ParamByName('RECEIVED_DATE').AsDate := Trunc(ADie.ReceivedDate)
-    else
-      Qry.ParamByName('RECEIVED_DATE').Clear;
+      if ADie.ReceivedDate > 0 then
+        Qry.ParamByName('RECEIVED_DATE').AsDate := Trunc(ADie.ReceivedDate)
+      else
+        Qry.ParamByName('RECEIVED_DATE').Clear;
 
-    Qry.ParamByName('DIE_MAKER').AsString := Trim(ADie.DieMaker);
-    Qry.ParamByName('TOTAL_IMPRESSIONS').AsInteger := ADie.TotalImpressions;
-    Qry.ParamByName('NOTES').AsString := Trim(ADie.Notes);
+      Qry.ParamByName('DIE_MAKER').AsString := Trim(ADie.DieMaker);
+      Qry.ParamByName('TOTAL_IMPRESSIONS').AsInteger := ADie.TotalImpressions;
+      Qry.ParamByName('NOTES').AsString := Trim(ADie.Notes);
 
-    if (Trim(ADie.UpdatedBy) <> '') and not SameText(Trim(ADie.UpdatedBy), 'OPERATOR') then
-      Qry.ParamByName('UPDATED_BY').AsString := Trim(ADie.UpdatedBy)
-    else
-      Qry.ParamByName('UPDATED_BY').AsString := GetCurrentAppUser;
+      if (Trim(ADie.UpdatedBy) <> '') and not SameText(Trim(ADie.UpdatedBy), 'OPERATOR') then
+        Qry.ParamByName('UPDATED_BY').AsString := Trim(ADie.UpdatedBy)
+      else
+        Qry.ParamByName('UPDATED_BY').AsString := GetCurrentAppUser;
 
-    Qry.ParamByName('ID').AsInteger := ADie.ID;
-    Qry.ParamByName('ORIG_VER').AsInteger := ADie.Version;
+      Qry.ParamByName('ID').AsInteger := ADie.ID;
+      Qry.ParamByName('ORIG_VER').AsInteger := ADie.Version;
 
-    Qry.ExecSQL;
-    Result := (Qry.RowsAffected > 0);
+      Qry.ExecSQL;
+      Result := (Qry.RowsAffected > 0);
 
-    if Result then
-    begin
-      Audit := TFlatbedDieAuditEntry.CreateEntry(ADie.ID, 'UPDATE', 'Flatbed die specifications updated', ADie.UpdatedBy, ADie.SerialNo);
-      AddAuditEntry(Audit);
+      if not Result then
+        raise EDieVixConcurrencyException.Create('Flatbed tooling changed. Reload before saving.');
+      if Result then
+      begin
+        Audit := TFlatbedDieAuditEntry.CreateEntry(ADie.ID, 'UPDATE', 'Flatbed die specifications updated', ADie.UpdatedBy, ADie.SerialNo);
+        AddAuditEntry(Audit);
+      end;
+    finally
+      Qry.Free;
     end;
-  finally
-    Qry.Free;
+    Conn.Commit;
+  except
+    on E: Exception do
+    begin
+      if Conn.InTransaction then Conn.Rollback;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then raise ConcurEx else raise;
+    end;
   end;
 end;
 

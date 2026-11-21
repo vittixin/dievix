@@ -53,7 +53,7 @@ type
 
     { Persistence & Transactional Actions }
     function SaveFlatbedDie(var ADie: TFlatbedDie; const AOperator: string = ''): Integer;
-    function DeleteFlatbedDie(const AID: Integer): Boolean;
+    function DeleteFlatbedDie(const AID: Integer; const AAuthorized: Boolean): Boolean;
     function ArchiveFlatbedDie(
       const AID: Integer;
       const AReason: string;
@@ -299,9 +299,9 @@ begin
   end;
 end;
 
-function TFlatbedDieService.DeleteFlatbedDie(const AID: Integer): Boolean;
+function TFlatbedDieService.DeleteFlatbedDie(const AID: Integer; const AAuthorized: Boolean): Boolean;
 begin
-  Result := FFlatbedRepo.Delete(AID);
+  Result := PermanentlyDeleteFlatbedDie(AID, AAuthorized);
 end;
 
 function TFlatbedDieService.CanPermanentlyDeleteFlatbedDie(

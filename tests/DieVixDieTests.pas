@@ -12,6 +12,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
+  System.Diagnostics,
   System.Generics.Collections,
   Data.DB,
   DUnitX.TestFramework,
@@ -23,7 +24,8 @@ uses
   DieVix.MasterDataService,
   DieVix.DieService,
   DieVix.CalculationEngine,
-  frmDieRegister;
+  frmDieRegister,
+  frmDieEditor;
 
 type
   [TestFixture]
@@ -1902,12 +1904,32 @@ var
   Die: TDie;
   ID, BeforeCount: Integer;
   Q: TFDQuery;
+  Editor: TfrmDieEditor;
+  Watch: TStopwatch;
+  OldMin: string;
 begin
   Die := TDie.CreateNew('ZZTEST-PH3-FIELDAUDIT', 96, 98, 40, 3, 1);
   Die.StatusCode := 'AVAILABLE';
   ID := FDieService.SaveDie(Die);
   try
     Die := FDieRepo.GetByID(ID);
+    // Changing policy must not overwrite the saved snapshot on an unchanged edit.
+    OldMin := FSettingRepo.GetValue('MIN_AROUND_GAP_UM');
+    FSettingRepo.SetValue('MIN_AROUND_GAP_UM','4000');
+    try
+      Die := FDieRepo.GetByID(ID);
+      Assert.AreEqual('APPROVED',Die.GapStatus);
+      Assert.AreEqual('WARNING_SUB3MM',Die.GapPolicyStatus);
+      Assert.IsTrue(FDieRepo.Update(Die));
+      Q := TFDQuery.Create(nil);
+      try
+        Q.Connection := FConn;
+        Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE ACTION = ''UPDATE'' AND DIE_ID = ' + IntToStr(ID));
+        Assert.AreEqual(0,Q.Fields[0].AsInteger);
+      finally Q.Free; end;
+    finally FSettingRepo.SetValue('MIN_AROUND_GAP_UM',OldMin); end;
+    Die := FDieRepo.GetByID(ID);
+    Die.Notes := 'Three field edit';
     Die.Description := 'New description';
     Die.StatusCode := 'IN_USE';
     Assert.IsTrue(FDieRepo.Update(Die));
@@ -1922,16 +1944,29 @@ begin
       Q.Open('SELECT NEW_VALUE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME = ''DESCRIPTION''');
       Assert.AreEqual('New description', Q.Fields[0].AsString);
       Q.Close;
-      Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME IS NOT NULL');
+      Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND ACTION IN (''UPDATE'',''STATUS_CHANGE'')');
       BeforeCount := Q.Fields[0].AsInteger;
+      Assert.AreEqual(3,BeforeCount,'Three edited fields must produce exactly three rows');
       Die := FDieRepo.GetByID(ID);
       Assert.IsTrue(FDieRepo.Update(Die));
       Q.Close;
-      Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME IS NOT NULL');
+      Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND ACTION IN (''UPDATE'',''STATUS_CHANGE'')');
       Assert.AreEqual(BeforeCount, Q.Fields[0].AsInteger, 'Unchanged fields produce no audit rows');
     finally
       Q.Free;
     end;
+    FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
+    FConn.ExecSQL('EXECUTE BLOCK AS DECLARE I INTEGER; BEGIN I=0; WHILE (I<500) DO BEGIN INSERT INTO DIE_AUDIT_LOG (DIE_ID,DIE_SERIAL_NO,ACTION,CHANGED_BY,DETAILS) VALUES ('+IntToStr(ID)+',''ZZTEST-PH3-FIELDAUDIT'',''UPDATE'',''Test'',''Volume''); I=I+1; END END');
+    Editor := TfrmDieEditor.Create(nil);
+    try
+      Editor.DieService := FDieService;
+      Watch := TStopwatch.StartNew;
+      Editor.DieID := ID;
+      Watch.Stop;
+      Assert.AreEqual(501,Editor.gridAudit.RowCount);
+      System.Writeln('500-row audit grid load: ',Watch.ElapsedMilliseconds,' ms');
+      Assert.IsTrue(Watch.ElapsedMilliseconds < 5000,'Audit grid must load within five seconds');
+    finally Editor.Free; end;
   finally
     FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
     FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(ID));

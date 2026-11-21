@@ -105,6 +105,8 @@ type
     procedure RecalculateFootprint;
     procedure ReadControlsToDie(var ADie: TFlatbedDie);
     procedure WriteDieToControls(const ADie: TFlatbedDie);
+  protected
+    function ConfirmReloadAfterConflict: Boolean; virtual;
   public
     property FlatbedService: TFlatbedDieService read FFlatbedService write FFlatbedService;
     property FlatbedDie: TFlatbedDie read FDie write FDie;
@@ -414,6 +416,12 @@ begin
     edtSerial.Text := 'FBD-' + FormatDateTime('YYMMDD-HHNNSS', Now);
 end;
 
+function TfrmFlatbedDieEditor.ConfirmReloadAfterConflict: Boolean;
+begin
+  Result := MessageDlg('This tooling was changed by another operator. Reload the latest record? Your unsaved edits will be discarded.',
+    mtWarning, [mbYes, mbNo], 0) = mrYes;
+end;
+
 procedure TfrmFlatbedDieEditor.btnSaveClick(Sender: TObject);
 var
   SavedID: Integer;
@@ -424,6 +432,11 @@ begin
     FDie.ID := SavedID;
     ModalResult := mrOk;
   except
+    on E: EDieVixConcurrencyException do
+    begin
+      if ConfirmReloadAfterConflict then
+        InitForEdit(FFlatbedService.GetFlatbedDieByID(FDie.ID));
+    end;
     on E: Exception do
     begin
       MessageDlg('Failed to save flatbed tooling:' + sLineBreak + sLineBreak + E.Message, mtError, [mbOK], 0);
