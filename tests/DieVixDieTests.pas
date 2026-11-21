@@ -213,6 +213,8 @@ type
     procedure Test54_SaveDie_AutoGeneratesSerialIfEmpty;
     [Test]
     procedure DeletePolicyRefusals;
+    [Test]
+    procedure FieldAuditDiff;
   private
     function CreateAndSaveTestDie(
       const ASerial: string;
@@ -1877,6 +1879,43 @@ begin
     Assert.IsFalse(FDieRepo.CanPermanentlyDelete(ID, Reason));
     Assert.WillRaise(procedure begin FDieRepo.PermanentlyDelete(ID); end, EDieVixValidationException);
     Assert.WillRaise(procedure begin FDieService.DeleteDie(ID, False); end, EDieVixValidationException);
+  finally
+    FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
+    FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(ID));
+  end;
+end;
+
+procedure TDieVixDieTests.FieldAuditDiff;
+var
+  Die: TDie;
+  ID: Integer;
+  Q: TFDQuery;
+begin
+  Die := TDie.CreateNew('ZZTEST-PH3-FIELDAUDIT', 96, 98, 40, 3, 1);
+  ID := FDieService.SaveDie(Die);
+  try
+    Die := FDieRepo.GetByID(ID);
+    Die.Description := 'New description';
+    Die.StatusCode := 'IN_USE';
+    Assert.IsTrue(FDieRepo.Update(Die));
+    Q := TFDQuery.Create(nil);
+    try
+      Q.Connection := FConn;
+      Q.Open('SELECT FIELD_NAME, OLD_VALUE, NEW_VALUE, ACTION FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME = ''STATUS_CODE''');
+      Assert.AreEqual('AVAILABLE', Q.FieldByName('OLD_VALUE').AsString);
+      Assert.AreEqual('IN_USE', Q.FieldByName('NEW_VALUE').AsString);
+      Assert.AreEqual('STATUS_CHANGE', Q.FieldByName('ACTION').AsString);
+      Q.Close;
+      Q.Open('SELECT NEW_VALUE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME = ''DESCRIPTION''');
+      Assert.AreEqual('New description', Q.Fields[0].AsString);
+      Die := FDieRepo.GetByID(ID);
+      Assert.IsTrue(FDieRepo.Update(Die));
+      Q.Close;
+      Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME IS NOT NULL');
+      Assert.AreEqual(2, Q.Fields[0].AsInteger, 'Unchanged fields produce no audit rows');
+    finally
+      Q.Free;
+    end;
   finally
     FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
     FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(ID));

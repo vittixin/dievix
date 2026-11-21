@@ -1540,7 +1540,9 @@ end;
 
 function TDieRepository.Update(const ADie: TDie): Boolean;
 var
-  Qry: TFDQuery;
+  Qry, Previous, Current: TFDQuery;
+  I: Integer;
+  FieldName, OldValue, NewValue: string;
   Audit: TDieAuditEntry;
   Conn: TFDConnection;
 begin
@@ -1550,7 +1552,12 @@ begin
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
+    Previous := CreateQuery;
+    Current := CreateQuery;
     try
+      Previous.Open('SELECT * FROM DIE WHERE ID = ' + IntToStr(ADie.ID));
+      Previous.FetchAll;
+
       Qry.SQL.Text :=
         'UPDATE DIE SET ' +
         '  SERIAL_NO = :SERIAL_NO, ' +
@@ -1669,13 +1676,32 @@ begin
         );
       end;
 
-      Audit := TDieAuditEntry.CreateEntry(ADie.ID, 'UPDATE', 'Die tooling specifications updated', ADie.UpdatedBy, ADie.SerialNo);
-      Audit.OverrideReason := ADie.OverrideReason;
-      AddAuditEntry(Audit);
+      Current.Open('SELECT * FROM DIE WHERE ID = ' + IntToStr(ADie.ID));
+      for I := 0 to Previous.FieldCount - 1 do
+      begin
+        FieldName := Previous.Fields[I].FieldName;
+        if (Qry.FindParam(FieldName) = nil) or SameText(FieldName, 'ID')
+          or SameText(FieldName, 'UPDATED_BY') then Continue;
+        OldValue := Previous.Fields[I].AsString;
+        NewValue := Current.FieldByName(FieldName).AsString;
+        if (OldValue = NewValue) and
+          (Previous.Fields[I].IsNull = Current.FieldByName(FieldName).IsNull) then Continue;
+        if SameText(FieldName, 'STATUS_CODE') then
+          Audit := TDieAuditEntry.CreateEntry(ADie.ID, 'STATUS_CHANGE', 'Status changed', ADie.UpdatedBy, ADie.SerialNo)
+        else
+          Audit := TDieAuditEntry.CreateEntry(ADie.ID, 'UPDATE', FieldName + ' changed', ADie.UpdatedBy, ADie.SerialNo);
+        Audit.FieldName := FieldName;
+        Audit.OldValue := OldValue;
+        Audit.NewValue := NewValue;
+        Audit.OverrideReason := ADie.OverrideReason;
+        AddAuditEntry(Audit);
+      end;
 
       if Conn.InTransaction then
         Conn.Commit;
     finally
+      Current.Free;
+      Previous.Free;
       Qry.Free;
     end;
   except
