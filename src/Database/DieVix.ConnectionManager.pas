@@ -866,6 +866,7 @@ var
   Item: TMigrationItem;
   I: Integer;
   TableExistedBefore: Boolean;
+  NonAtomicScript: Boolean;
 
   function HasSchemaVersionTable: Boolean;
   begin
@@ -1018,6 +1019,26 @@ begin
             // Replace any embedded INSERT INTO SCHEMA_VERSION statements with empty string
             // so migration version is recorded strictly in code
             ScriptContent := TRegEx.Replace(ScriptContent, '(?is)\bINSERT\s+INTO\s+SCHEMA_VERSION\b[^;]*;', '');
+            // Released scripts require metadata commits. Persist a recovery marker before
+            // executing them so a failed/terminated batch can never be blindly replayed.
+            NonAtomicScript := TRegEx.IsMatch(ScriptContent,
+              '(?im)^[\s\x{FEFF}]*(SET\s+AUTOCOMMIT\s+ON|COMMIT)\b');
+            if Item.Version > 1 then
+            begin
+              Qry.Open('SELECT SETTING_VALUE FROM APP_SETTING WHERE SETTING_KEY = ''MIGRATION_PENDING''');
+              if not Qry.IsEmpty then
+                raise Exception.Create('Partial migration detected: ' + Qry.Fields[0].AsString +
+                  '. Restore the pre-migration backup or reconcile the schema before clearing MIGRATION_PENDING.');
+              Qry.Close;
+              if NonAtomicScript then
+              begin
+                Qry.SQL.Text := 'INSERT INTO APP_SETTING (SETTING_KEY, SETTING_VALUE) VALUES (''MIGRATION_PENDING'', :NAME)';
+                Qry.ParamByName('NAME').AsString := Item.FileName;
+                Qry.ExecSQL;
+                Conn.Commit;
+                Conn.StartTransaction;
+              end;
+            end;
             Script.SQLScripts.Add.SQL.Text := ScriptContent;
 
             if (not Script.ExecuteAll) or (Script.TotalErrors > 0) then
@@ -1054,6 +1075,8 @@ begin
               Qry.ParamByName('N').AsString := Item.FileName;
             end;
             Qry.ExecSQL;
+            if NonAtomicScript and (Item.Version > 1) then
+              Conn.ExecSQL('DELETE FROM APP_SETTING WHERE SETTING_KEY = ''MIGRATION_PENDING''');
 
             Conn.Commit;
             Inc(AAppliedCount);

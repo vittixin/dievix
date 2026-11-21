@@ -141,6 +141,8 @@ type
 
     [Test]
     procedure TestTranslateDBExceptionMapping;
+    [Test]
+    procedure PartialMigrationRetryRefused;
   end;
 
 implementation
@@ -1679,6 +1681,27 @@ begin
     Mapped.Free;
   finally
     LockEx.Free;
+  end;
+end;
+
+procedure TDieVixDatabaseTests.PartialMigrationRetryRefused;
+var
+  Dir, Log: string;
+  Count: Integer;
+begin
+  Dir := TPath.Combine(TPath.GetTempPath, 'DieVixPartialMigrationTest');
+  ForceDirectories(Dir);
+  try
+    TFile.WriteAllText(TPath.Combine(Dir, 'V099__failure.sql'),
+      'SET AUTOCOMMIT ON;' + sLineBreak +
+      'UPDATE APP_SETTING SET SETTING_VALUE = SETTING_VALUE WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM'';' + sLineBreak +
+      'INSERT INTO ZZTEST_MISSING_TABLE VALUES (1);', TEncoding.UTF8);
+    Assert.IsFalse(TDieVixConnectionManager.Instance.ApplyMigrations(Dir, Count, Log));
+    Assert.IsFalse(TDieVixConnectionManager.Instance.ApplyMigrations(Dir, Count, Log));
+    Assert.IsTrue(Log.Contains('Partial migration detected'), Log);
+  finally
+    FConn.ExecSQL('DELETE FROM APP_SETTING WHERE SETTING_KEY = ''MIGRATION_PENDING''');
+    TDirectory.Delete(Dir, True);
   end;
 end;
 
