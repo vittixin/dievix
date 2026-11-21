@@ -105,6 +105,8 @@ type
 
     [Test]
     procedure Test21_SaveFlatbedDie_AutoGeneratesSerialIfEmpty;
+    [Test]
+    procedure StatusAndLocationConcurrencyAndRollback;
   end;
 
 implementation
@@ -581,6 +583,44 @@ begin
   finally
     if SavedID > 0 then
       FConn.ExecSQL('DELETE FROM FLATBED_DIE WHERE ID = ' + IntToStr(SavedID));
+  end;
+end;
+
+procedure TDieVixFlatbedDieTests.StatusAndLocationConcurrencyAndRollback;
+var
+  Die: TFlatbedDie;
+  ID: Integer;
+begin
+  Die := TFlatbedDie.CreateNew('ZZTEST-FB-LOCK', 'ROLL_FORM', 50, 40, 1, 1);
+  ID := FFlatbedRepo.Insert(Die);
+  try
+    Die := FFlatbedRepo.GetByID(ID);
+    Assert.IsTrue(FFlatbedRepo.ChangeStatus(ID, 'IN_USE', 'Test', 'Test', Die.Version));
+    Assert.WillRaise(procedure begin
+      FFlatbedRepo.ChangeStatus(ID, 'AVAILABLE', 'Stale', 'Test', Die.Version);
+    end, EDieVixConcurrencyException);
+    Assert.WillRaise(procedure begin
+      FFlatbedRepo.UpdateLocation(ID, 'A', 'B', 'C', '', 'Test', Die.Version);
+    end, EDieVixConcurrencyException);
+    Die := FFlatbedRepo.GetByID(ID);
+    FConn.ExecSQL('CREATE EXCEPTION ZZTEST_FB_FAIL ''Audit failure''');
+    FConn.ExecSQL('CREATE OR ALTER TRIGGER ZZTEST_FB_AUDIT_FAIL FOR FLATBED_DIE_AUDIT_LOG ACTIVE BEFORE INSERT POSITION 0 AS BEGIN EXCEPTION ZZTEST_FB_FAIL; END');
+    try
+      Assert.WillRaise(procedure begin
+        FFlatbedRepo.UpdateLocation(ID, 'A', 'B', 'C', '', 'Test', Die.Version);
+      end);
+      Assert.AreEqual(Die.Version, FFlatbedRepo.GetByID(ID).Version);
+      Assert.WillRaise(procedure begin
+        FFlatbedRepo.ChangeStatus(ID, 'AVAILABLE', '', 'Test', Die.Version);
+      end);
+      Assert.AreEqual('IN_USE', FFlatbedRepo.GetByID(ID).StatusCode);
+    finally
+      FConn.ExecSQL('DROP TRIGGER ZZTEST_FB_AUDIT_FAIL');
+      FConn.ExecSQL('DROP EXCEPTION ZZTEST_FB_FAIL');
+    end;
+  finally
+    FConn.ExecSQL('DELETE FROM FLATBED_DIE_AUDIT_LOG WHERE FLATBED_DIE_ID = ' + IntToStr(ID));
+    FConn.ExecSQL('DELETE FROM FLATBED_DIE WHERE ID = ' + IntToStr(ID));
   end;
 end;
 

@@ -164,8 +164,8 @@ type
     function CanPermanentlyDelete(const AID: Integer; out ARefusalReason: string): Boolean;
     function PermanentlyDelete(const AID: Integer): Boolean;
     function SerialExists(const ASerialNo: string; const AExcludeID: Integer = 0): Boolean;
-    function ChangeStatus(const AID: Integer; const ANewStatusCode, AReason, AUser: string): Boolean;
-    function UpdateLocation(const AID: Integer; const ARack, AShelf, ABin, ANotes, AUser: string): Boolean;
+    function ChangeStatus(const AID: Integer; const ANewStatusCode, AReason, AUser: string; const AExpectedVersion: Integer): Boolean;
+    function UpdateLocation(const AID: Integer; const ARack, AShelf, ABin, ANotes, AUser: string; const AExpectedVersion: Integer): Boolean;
     function GetAuditLog(const AFlatbedDieID: Integer): TList<TFlatbedDieAuditEntry>;
     function AddAuditEntry(const AEntry: TFlatbedDieAuditEntry): Boolean;
   end;
@@ -3458,104 +3458,221 @@ begin
   end;
 end;
 
-function TFlatbedDieRepository.ChangeStatus(const AID: Integer; const ANewStatusCode, AReason, AUser: string): Boolean;
+function TFlatbedDieRepository.ChangeStatus(
+  const AID: Integer;
+  const ANewStatusCode, AReason, AUser: string;
+  const AExpectedVersion: Integer
+): Boolean;
 var
   Qry: TFDQuery;
+  OldStatus: string;
+  OldVersion: Integer;
+  SerialNo: string;
   Audit: TFlatbedDieAuditEntry;
-  OldStatus, Serial: string;
+  Conn: TFDConnection;
+  EffectiveUser: string;
 begin
   Result := False;
-  Qry := CreateQuery;
+  if SameText(Trim(ANewStatusCode), 'ARCHIVED') then
+    raise EDieVixValidationException.Create(
+      'Status "ARCHIVED" cannot be set via ChangeStatus. Use ArchiveDie instead.'
+    );
+
+  EffectiveUser := Trim(AUser);
+  if (EffectiveUser = '') or SameText(EffectiveUser, 'OPERATOR') then
+    EffectiveUser := GetCurrentAppUser;
+
+  Conn := GetConn;
+  if not Conn.InTransaction then
+    Conn.StartTransaction;
   try
-    Qry.SQL.Text := 'SELECT STATUS_CODE, SERIAL_NO FROM FLATBED_DIE WHERE ID = :ID';
-    Qry.ParamByName('ID').AsInteger := AID;
-    Qry.Open;
-    if Qry.IsEmpty then Exit;
-    OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
-    Serial := Qry.FieldByName('SERIAL_NO').AsString;
-    Qry.Close;
+    Qry := CreateQuery;
+    try
+      // 1. Verify status code exists in DIE_STATUS
+      Qry.SQL.Text := 'SELECT COUNT(*) FROM DIE_STATUS WHERE CODE = :CODE';
+      Qry.ParamByName('CODE').AsString := Trim(ANewStatusCode);
+      Qry.Open;
+      if Qry.Fields[0].AsInteger = 0 then
+      begin
+        if Conn.InTransaction then Conn.Rollback;
+        raise EDieVixValidationException.Create(
+          Format('Status code "%s" does not exist in DIE_STATUS.', [Trim(ANewStatusCode)])
+        );
+      end;
+      Qry.Close;
 
-    Qry.SQL.Text :=
-      'UPDATE FLATBED_DIE SET ' +
-      '  STATUS_CODE = :STATUS, ' +
-      '  UPDATED_BY = :USER, ' +
-      '  UPDATED_AT = CURRENT_TIMESTAMP, ' +
-      '  VERSION = VERSION + 1 ' +
-      'WHERE ID = :ID';
-    Qry.ParamByName('STATUS').AsString := Trim(ANewStatusCode);
-    if Trim(AUser) <> '' then
-      Qry.ParamByName('USER').AsString := Trim(AUser)
-    else
-      Qry.ParamByName('USER').AsString := GetCurrentAppUser;
-    Qry.ParamByName('ID').AsInteger := AID;
-    Qry.ExecSQL;
-    Result := (Qry.RowsAffected > 0);
+      // 2. Get old status, version and serial number
+      SerialNo := '';
+      Qry.SQL.Text := 'SELECT STATUS_CODE, VERSION, SERIAL_NO FROM FLATBED_DIE WHERE ID = :ID';
+      Qry.ParamByName('ID').AsInteger := AID;
+      Qry.Open;
+      if Qry.IsEmpty then
+      begin
+        if Conn.InTransaction then Conn.Rollback;
+        Exit;
+      end;
+      OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
+      OldVersion := Qry.FieldByName('VERSION').AsInteger;
+      SerialNo := Qry.FieldByName('SERIAL_NO').AsString;
+      Qry.Close;
 
-    if Result then
-    begin
-      Audit := TFlatbedDieAuditEntry.CreateEntry(
-        AID, 'STATUS_CHANGE',
-        Format('Status changed from %s to %s. Reason: %s', [OldStatus, ANewStatusCode, AReason]),
-        AUser, Serial
-      );
+      if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
+      begin
+        if Conn.InTransaction then Conn.Rollback;
+        raise EDieVixConcurrencyException.Create(
+          'Concurrency conflict: The die record has been modified by another session. Please reload and review before changing status.'
+        );
+      end;
+
+      // 3. Update status with optimistic concurrency check
+      Qry.SQL.Text :=
+        'UPDATE FLATBED_DIE SET ' +
+        '  STATUS_CODE = :NEW_STATUS, ' +
+        '  UPDATED_BY = :USER, ' +
+        '  UPDATED_AT = CURRENT_TIMESTAMP, ' +
+        '  VERSION = VERSION + 1 ' +
+        'WHERE ID = :ID AND VERSION = :EXP_VER';
+      Qry.ParamByName('NEW_STATUS').AsString := Trim(ANewStatusCode);
+      Qry.ParamByName('USER').AsString := EffectiveUser;
+      Qry.ParamByName('ID').AsInteger := AID;
+      Qry.ParamByName('EXP_VER').AsInteger := OldVersion;
+      Qry.ExecSQL;
+
+      if Qry.RowsAffected = 0 then
+      begin
+        if Conn.InTransaction then Conn.Rollback;
+        raise EDieVixConcurrencyException.Create(
+          'Concurrency conflict: The die record has been modified by another session. Please reload and review before changing status.'
+        );
+      end;
+
+      Audit := TFlatbedDieAuditEntry.CreateEntry(AID, 'STATUS_CHANGE', 'Status changed from ' + OldStatus + ' to ' + ANewStatusCode, EffectiveUser, SerialNo);
+      Audit.FieldName := 'STATUS_CODE';
       Audit.OldValue := OldStatus;
       Audit.NewValue := ANewStatusCode;
-      Audit.FieldName := 'STATUS_CODE';
       AddAuditEntry(Audit);
+
+      if Conn.InTransaction then
+        Conn.Commit;
+      Result := True;
+    finally
+      Qry.Free;
     end;
-  finally
-    Qry.Free;
+  except
+    on E: Exception do
+    begin
+      if Conn.InTransaction then
+        Conn.Rollback;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
+    end;
   end;
 end;
 
-function TFlatbedDieRepository.UpdateLocation(const AID: Integer; const ARack, AShelf, ABin, ANotes, AUser: string): Boolean;
+function TFlatbedDieRepository.UpdateLocation(
+  const AID: Integer;
+  const ARack, AShelf, ABin, ANotes, AUser: string;
+  const AExpectedVersion: Integer
+): Boolean;
 var
   Qry: TFDQuery;
+  OldLoc: string;
+  OldVersion: Integer;
+  NewLoc: string;
+  SerialNo: string;
   Audit: TFlatbedDieAuditEntry;
-  Serial: string;
+  Conn: TFDConnection;
+  EffectiveUser: string;
 begin
   Result := False;
-  Qry := CreateQuery;
+  EffectiveUser := Trim(AUser);
+  if (EffectiveUser = '') or SameText(EffectiveUser, 'OPERATOR') then
+    EffectiveUser := GetCurrentAppUser;
+
+  NewLoc := Format('Rack %s, Shelf %s, Bin %s', [Trim(ARack), Trim(AShelf), Trim(ABin)]);
+
+  Conn := GetConn;
+  if not Conn.InTransaction then
+    Conn.StartTransaction;
   try
-    Qry.SQL.Text := 'SELECT SERIAL_NO FROM FLATBED_DIE WHERE ID = :ID';
-    Qry.ParamByName('ID').AsInteger := AID;
-    Qry.Open;
-    if Qry.IsEmpty then Exit;
-    Serial := Qry.FieldByName('SERIAL_NO').AsString;
-    Qry.Close;
+    Qry := CreateQuery;
+    try
+      SerialNo := '';
+      Qry.SQL.Text := 'SELECT STORAGE_LOCATION, VERSION, SERIAL_NO FROM FLATBED_DIE WHERE ID = :ID';
+      Qry.ParamByName('ID').AsInteger := AID;
+      Qry.Open;
+      if Qry.IsEmpty then
+      begin
+        if Conn.InTransaction then Conn.Rollback;
+        Exit;
+      end;
+      OldLoc := Qry.FieldByName('STORAGE_LOCATION').AsString;
+      OldVersion := Qry.FieldByName('VERSION').AsInteger;
+      SerialNo := Qry.FieldByName('SERIAL_NO').AsString;
+      Qry.Close;
 
-    Qry.SQL.Text :=
-      'UPDATE FLATBED_DIE SET ' +
-      '  STORAGE_RACK = :RACK, ' +
-      '  STORAGE_SHELF = :SHELF, ' +
-      '  STORAGE_BIN = :BIN, ' +
-      '  UPDATED_BY = :USER, ' +
-      '  UPDATED_AT = CURRENT_TIMESTAMP, ' +
-      '  VERSION = VERSION + 1 ' +
-      'WHERE ID = :ID';
-    Qry.ParamByName('RACK').AsString := Trim(ARack);
-    Qry.ParamByName('SHELF').AsString := Trim(AShelf);
-    Qry.ParamByName('BIN').AsString := Trim(ABin);
-    if Trim(AUser) <> '' then
-      Qry.ParamByName('USER').AsString := Trim(AUser)
-    else
-      Qry.ParamByName('USER').AsString := GetCurrentAppUser;
-    Qry.ParamByName('ID').AsInteger := AID;
-    Qry.ExecSQL;
-    Result := (Qry.RowsAffected > 0);
+      if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
+      begin
+        if Conn.InTransaction then Conn.Rollback;
+        raise EDieVixConcurrencyException.Create(
+          'Concurrency conflict: The die record has been modified by another session. Please reload and review before updating location.'
+        );
+      end;
 
-    if Result then
-    begin
-      Audit := TFlatbedDieAuditEntry.CreateEntry(
-        AID, 'LOCATION_CHANGE',
-        Format('Storage location moved to Rack: %s, Shelf: %s, Bin: %s. Notes: %s', [ARack, AShelf, ABin, ANotes]),
-        AUser, Serial
-      );
+      Qry.SQL.Text :=
+        'UPDATE FLATBED_DIE SET ' +
+        '  STORAGE_RACK = :RACK, ' +
+        '  STORAGE_SHELF = :SHELF, ' +
+        '  STORAGE_BIN = :BIN, ' +
+        '  STORAGE_LOCATION = :LOC, ' +
+        '  UPDATED_BY = :USER, ' +
+        '  UPDATED_AT = CURRENT_TIMESTAMP, ' +
+        '  VERSION = VERSION + 1 ' +
+        'WHERE ID = :ID AND VERSION = :EXP_VER';
+      Qry.ParamByName('RACK').AsString := Trim(ARack);
+      Qry.ParamByName('SHELF').AsString := Trim(AShelf);
+      Qry.ParamByName('BIN').AsString := Trim(ABin);
+      Qry.ParamByName('LOC').AsString := NewLoc;
+      Qry.ParamByName('USER').AsString := EffectiveUser;
+      Qry.ParamByName('ID').AsInteger := AID;
+      Qry.ParamByName('EXP_VER').AsInteger := OldVersion;
+      Qry.ExecSQL;
+
+      if Qry.RowsAffected = 0 then
+      begin
+        if Conn.InTransaction then Conn.Rollback;
+        raise EDieVixConcurrencyException.Create(
+          'Concurrency conflict: The die record has been modified by another session. Please reload and review before updating location.'
+        );
+      end;
+
+      Audit := TFlatbedDieAuditEntry.CreateEntry(AID, 'LOCATION_CHANGE', 'Storage location moved to ' + NewLoc, EffectiveUser, SerialNo);
       Audit.FieldName := 'STORAGE_LOCATION';
+      Audit.OldValue := OldLoc;
+      Audit.NewValue := NewLoc;
+      Audit.Details := ANotes;
       AddAuditEntry(Audit);
+
+      if Conn.InTransaction then
+        Conn.Commit;
+      Result := True;
+    finally
+      Qry.Free;
     end;
-  finally
-    Qry.Free;
+  except
+    on E: Exception do
+    begin
+      if Conn.InTransaction then
+        Conn.Rollback;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
+    end;
   end;
 end;
 

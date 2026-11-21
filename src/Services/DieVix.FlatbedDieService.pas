@@ -404,7 +404,7 @@ begin
     raise EDieVixConcurrencyException.Create(
       'Concurrency conflict: Record version is required for flatbed status changes from UI (AExpectedVersion must be > 0).'
     );
-  Result := FFlatbedRepo.ChangeStatus(AID, ANewStatusCode, AReason, AOperator);
+  Result := FFlatbedRepo.ChangeStatus(AID, ANewStatusCode, AReason, AOperator, AExpectedVersion);
 end;
 
 function TFlatbedDieService.UpdateFlatbedDieLocation(
@@ -418,7 +418,7 @@ begin
     raise EDieVixConcurrencyException.Create(
       'Concurrency conflict: Record version is required for flatbed location updates from UI (AExpectedVersion must be > 0).'
     );
-  Result := FFlatbedRepo.UpdateLocation(AID, ARack, AShelf, ABin, ANotes, AOperator);
+  Result := FFlatbedRepo.UpdateLocation(AID, ARack, AShelf, ABin, ANotes, AOperator, AExpectedVersion);
 end;
 
 function TFlatbedDieService.GetFlatbedDieAuditHistory(const AID: Integer): TList<TFlatbedDieAuditEntry>;

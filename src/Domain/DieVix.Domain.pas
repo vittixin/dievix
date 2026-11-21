@@ -563,8 +563,8 @@ type
     function CanPermanentlyDelete(const AID: Integer; out ARefusalReason: string): Boolean;
     function PermanentlyDelete(const AID: Integer): Boolean;
     function SerialExists(const ASerialNo: string; const AExcludeID: Integer = 0): Boolean;
-    function ChangeStatus(const AID: Integer; const ANewStatusCode, AReason, AUser: string): Boolean;
-    function UpdateLocation(const AID: Integer; const ARack, AShelf, ABin, ANotes, AUser: string): Boolean;
+    function ChangeStatus(const AID: Integer; const ANewStatusCode, AReason, AUser: string; const AExpectedVersion: Integer): Boolean;
+    function UpdateLocation(const AID: Integer; const ARack, AShelf, ABin, ANotes, AUser: string; const AExpectedVersion: Integer): Boolean;
     function GetAuditLog(const AFlatbedDieID: Integer): TList<TFlatbedDieAuditEntry>;
     function AddAuditEntry(const AEntry: TFlatbedDieAuditEntry): Boolean;
   end;
