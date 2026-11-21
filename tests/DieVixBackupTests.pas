@@ -70,6 +70,8 @@ type
 
     [Test]
     procedure TestEnumerateBackupsCatalog;
+    [Test]
+    procedure RestoreRejectsMissingChecksumsAndConnectedDatabase;
   end;
 
 implementation
@@ -381,6 +383,47 @@ begin
   Assert.IsTrue(FoundFbk, 'Must categorize .fbk as btDatabaseFbk');
   Assert.IsTrue(FoundPhysical, 'Must categorize .fdb.bak as btDatabasePhysical');
   Assert.IsTrue(FoundReportsZip, 'Must categorize reports zip as btReportsZip');
+end;
+
+procedure TDieVixBackupTests.RestoreRejectsMissingChecksumsAndConnectedDatabase;
+var
+  Zip: TZipFile;
+  Bundle, FakeBackup, ManifestFile: string;
+  R: TRestoreResult;
+begin
+  Bundle := TPath.Combine(FTestWorkDir, 'tampered.zip');
+  FakeBackup := TPath.Combine(FTestWorkDir, 'fake.fbk');
+  TFile.WriteAllText(FakeBackup, 'tampered');
+  Zip := TZipFile.Create;
+  try
+    Zip.Open(Bundle, zmWrite);
+    Zip.Add(FakeBackup, 'database/dievix.fbk');
+    Zip.Close;
+  finally
+    Zip.Free;
+  end;
+  R := FBackupService.RestoreFullSystem(Bundle, '', TPath.Combine(FTestWorkDir, 'restore'));
+  Assert.IsFalse(R.Success);
+  Assert.IsTrue(R.ErrorMessage.Contains('manifest'), R.ErrorMessage);
+  ManifestFile := TPath.Combine(FTestWorkDir, 'backup_manifest.json');
+  TFile.WriteAllText(ManifestFile, '{"DatabaseSHA256":"wrong","Reports":[]}');
+  Zip := TZipFile.Create;
+  try
+    Zip.Open(Bundle, zmWrite);
+    Zip.Add(FakeBackup, 'database/dievix.fbk');
+    Zip.Add(ManifestFile, 'backup_manifest.json');
+    Zip.Close;
+  finally
+    Zip.Free;
+  end;
+  R := FBackupService.RestoreFullSystem(Bundle, '', TPath.Combine(FTestWorkDir, 'restore'));
+  Assert.IsFalse(R.Success);
+  Assert.IsTrue(R.ErrorMessage.Contains('checksum mismatch'), R.ErrorMessage);
+  R := FBackupService.RestoreFullSystem(Bundle, '', TPath.Combine(FTestWorkDir, 'restore'), False, True);
+  Assert.IsTrue(R.Success, R.ErrorMessage);
+  R := FBackupService.RestoreDatabase(FakeBackup, TDieVixConnectionManager.Instance.Config.Database);
+  Assert.IsFalse(R.Success);
+  Assert.IsTrue(R.ErrorMessage.Contains('connected database'), R.ErrorMessage);
 end;
 
 initialization

@@ -28,6 +28,7 @@ uses
   System.Zip,
   System.Generics.Collections,
   System.JSON,
+  System.Hash,
   System.Types,
   FireDAC.Comp.Client,
   FireDAC.Stan.Def,
@@ -130,7 +131,7 @@ type
       const ABackupFbkPath: string;
       const ATargetDbPath: string;
       const APageSize: Integer = 8192;
-      const AOverwriteExisting: Boolean = True
+      const AOverwriteExisting: Boolean = False
     ): TRestoreResult;
 
     { 2. Report Templates Backup & Restore }
@@ -147,13 +148,13 @@ type
     function RestoreReportsFromZip(
       const ASourceZipPath: string;
       const ATargetFolder: string = '';
-      const AOverwriteExisting: Boolean = True
+      const AOverwriteExisting: Boolean = False
     ): TRestoreResult;
 
     function RestoreReportsFromFolder(
       const ASourceFolderPath: string;
       const ATargetFolder: string = '';
-      const AOverwriteExisting: Boolean = True
+      const AOverwriteExisting: Boolean = False
     ): TRestoreResult;
 
     { 3. Full System Backup (Database + Reports + Manifest) }
@@ -166,7 +167,8 @@ type
       const ASourceBundlePath: string;
       const ATargetDbPath: string;
       const ATargetReportsDir: string = '';
-      const AOverwrite: Boolean = True
+      const AOverwrite: Boolean = False;
+      const AIgnoreChecksums: Boolean = False
     ): TRestoreResult;
 
     { 4. Cataloging & Verification }
@@ -561,12 +563,19 @@ begin
     end;
 
     TargetDb := TPath.GetFullPath(ATargetDbPath);
+    Cfg := TDieVixConnectionManager.Instance.Config;
+    if SameFileName(TargetDb, TPath.GetFullPath(Cfg.Database)) or
+      SameFileName(TargetDb, TPath.GetFullPath(TDieVixConnectionManager.Instance.GetConnection.Params.Database)) then
+      raise Exception.Create('Cannot restore over the connected database. Connect to a different database first.');
+
     if FileExists(TargetDb) and not AOverwriteExisting then
     begin
       Result.ErrorMessage := 'Target database file already exists and overwrite is disabled: ' + TargetDb;
       Exit;
     end;
 
+    if FileExists(TargetDb) then
+      TFile.Copy(TargetDb, TargetDb + '.pre_restore_' + FormatDateTime('yyyymmdd_hhnnss_zzz', Now) + '.bak', False);
     ForceDirectories(ExtractFilePath(TargetDb));
     EmitLog('Initializing Firebird database restore...', LogList);
     EmitLog('Source Backup Archive: ' + SourceFbk, LogList);
@@ -1102,6 +1111,7 @@ begin
       ManifestObj.AddPair('BackupTimestamp', FormatDateTime('YYYY-MM-DD"T"HH:NN:SS', Now));
       ManifestObj.AddPair('Operator', Operator);
       ManifestObj.AddPair('DatabaseBackupFile', 'database/dievix.fbk');
+      ManifestObj.AddPair('DatabaseSHA256', THashSHA2.GetHashStringFromFile(FbkTempFile));
       ManifestObj.AddPair('DatabaseSizeBytes', TJSONNumber.Create(DbResult.FileSizeBytes));
 
       ManifestReportsArr := TJSONArray.Create;
@@ -1109,6 +1119,7 @@ begin
       begin
         RepItemObj := TJSONObject.Create;
         RepItemObj.AddPair('FileName', Templates[I].FileName);
+        RepItemObj.AddPair('SHA256', THashSHA2.GetHashStringFromFile(TPath.Combine(RepTempDir, Templates[I].FileName)));
         RepItemObj.AddPair('Title', Templates[I].Title);
         RepItemObj.AddPair('FileSizeBytes', TJSONNumber.Create(Templates[I].FileSizeBytes));
         ManifestReportsArr.AddElement(RepItemObj);
@@ -1177,7 +1188,8 @@ function TDieVixBackupService.RestoreFullSystem(
   const ASourceBundlePath: string;
   const ATargetDbPath: string;
   const ATargetReportsDir: string;
-  const AOverwrite: Boolean
+  const AOverwrite: Boolean;
+  const AIgnoreChecksums: Boolean
 ): TRestoreResult;
 var
   SourceZip, TempDir, ManifestFile, FbkExtracted, TargetDb, TargetRep: string;
@@ -1189,6 +1201,10 @@ var
   DbRestResult: TRestoreResult;
   VrtFiles: TStringDynArray;
   FbkFiles: TStringDynArray;
+  Manifest: TJSONObject;
+  Reports: TJSONArray;
+  Entry: TJSONValue;
+  ExpectedHash, ReportName: string;
 begin
   Result := TRestoreResult.CreateFailure('');
   Stopwatch := Now;
@@ -1203,6 +1219,10 @@ begin
       Exit;
     end;
 
+    if ATargetDbPath <> '' then
+      if SameFileName(TPath.GetFullPath(ATargetDbPath),
+        TPath.GetFullPath(TDieVixConnectionManager.Instance.Config.Database)) then
+        raise Exception.Create('Cannot restore over the connected database.');
     ForceDirectories(TempDir);
     if (ATargetReportsDir <> '') then
       TargetRep := TPath.GetFullPath(ATargetReportsDir)
@@ -1221,8 +1241,40 @@ begin
     end;
 
     ManifestFile := TPath.Combine(TempDir, 'backup_manifest.json');
-    if FileExists(ManifestFile) then
-      EmitLog('Found and verified backup_manifest.json in archive.', LogList);
+    if not AIgnoreChecksums then
+    begin
+      if not FileExists(ManifestFile) then
+        raise Exception.Create('Backup manifest missing.');
+      Manifest := TJSONObject.ParseJSONValue(TFile.ReadAllText(ManifestFile, TEncoding.UTF8)) as TJSONObject;
+      try
+        if Manifest = nil then raise Exception.Create('Invalid backup manifest.');
+        FbkExtracted := TPath.Combine(TempDir, 'database\dievix.fbk');
+        ExpectedHash := Manifest.GetValue<string>('DatabaseSHA256', '');
+        if (ExpectedHash = '') or not FileExists(FbkExtracted) then
+          raise Exception.Create('Database checksum or backup missing.');
+        if not SameText(ExpectedHash, THashSHA2.GetHashStringFromFile(FbkExtracted)) then
+          raise Exception.Create('Database checksum mismatch.');
+        Reports := Manifest.GetValue<TJSONArray>('Reports');
+        if Reports = nil then raise Exception.Create('Report manifest missing.');
+        VrtFiles := TDirectory.GetFiles(TPath.Combine(TempDir, 'reports'), '*.vrt');
+        if Length(VrtFiles) <> Reports.Count then raise Exception.Create('Report manifest count mismatch.');
+        for Entry in Reports do
+        begin
+          ReportName := Entry.GetValue<string>('FileName');
+          if (ReportName = '') or (ExtractFileName(ReportName) <> ReportName) then
+            raise Exception.Create('Invalid report filename in manifest.');
+          DestFile := TPath.Combine(TPath.Combine(TempDir, 'reports'), ReportName);
+          ExpectedHash := Entry.GetValue<string>('SHA256', '');
+          if (ExpectedHash = '') or not FileExists(DestFile) then
+            raise Exception.Create('Report checksum or file missing: ' + ReportName);
+          if not SameText(ExpectedHash, THashSHA2.GetHashStringFromFile(DestFile)) then
+            raise Exception.Create('Report checksum mismatch: ' + ReportName);
+        end;
+        EmitLog('Verified SHA-256 hashes for database and report files.', LogList);
+      finally
+        Manifest.Free;
+      end;
+    end;
 
     // 1. Restore reports
     VrtFiles := TDirectory.GetFiles(TempDir, '*.vrt', TSearchOption.soAllDirectories);
