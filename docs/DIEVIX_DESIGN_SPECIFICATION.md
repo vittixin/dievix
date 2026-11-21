@@ -112,7 +112,7 @@ CREATE TABLE APP_SETTING (
 INSERT INTO APP_SETTING (SETTING_KEY, SETTING_VALUE, DESCRIPTION) 
 VALUES ('MIN_AROUND_GAP_UM', '3000', 'Default minimum around gap in micrometres (3.000 mm)');
 INSERT INTO APP_SETTING (SETTING_KEY, SETTING_VALUE, DESCRIPTION) 
-VALUES ('WARN_AROUND_GAP_UM', '2400', 'Lowest allowable around gap requiring override reason (2.400 mm)');
+VALUES ('HARD_BLOCK_GAP_UM', '2400', 'Lowest allowable around gap requiring override reason (2.400 mm)');
 INSERT INTO APP_SETTING (SETTING_KEY, SETTING_VALUE, DESCRIPTION) 
 VALUES ('DEFAULT_ACROSS_GAP_MM', '3.000', 'Default across gap in mm');
 INSERT INTO APP_SETTING (SETTING_KEY, SETTING_VALUE, DESCRIPTION) 
@@ -153,7 +153,7 @@ CREATE TABLE DIE_STATUS (
     BADGE_COLOR VARCHAR(20) DEFAULT 'Green'
 );
 
-INSERT INTO DIE_STATUS (CODE, DESCRIPTION, IS_USABLE, BADGE_COLOR) VALUES ('ACTIVE', 'In Stock / Active', 1, 'Green');
+INSERT INTO DIE_STATUS (CODE, DESCRIPTION, IS_USABLE, BADGE_COLOR) VALUES ('AVAILABLE', 'Available', 1, 'Green');
 INSERT INTO DIE_STATUS (CODE, DESCRIPTION, IS_USABLE, BADGE_COLOR) VALUES ('IN_REPAIR', 'Out for Sharpening / Repair', 0, 'Orange');
 INSERT INTO DIE_STATUS (CODE, DESCRIPTION, IS_USABLE, BADGE_COLOR) VALUES ('ON_ORDER', 'New Tooling on Order', 0, 'Blue');
 INSERT INTO DIE_STATUS (CODE, DESCRIPTION, IS_USABLE, BADGE_COLOR) VALUES ('SCRAPPED', 'Damaged / Retired', 0, 'Red');
@@ -204,7 +204,7 @@ CREATE TABLE DIE (
     CORNER_RADIUS_MM NUMERIC(9,3) DEFAULT 2.000 NOT NULL,
     SHAPE VARCHAR(30) DEFAULT 'RECTANGLE' NOT NULL, -- RECTANGLE, CIRCLE, OVAL, SPECIAL
     STORAGE_LOCATION VARCHAR(50),
-    STATUS_CODE VARCHAR(20) DEFAULT 'ACTIVE' NOT NULL REFERENCES DIE_STATUS(CODE),
+    STATUS_CODE VARCHAR(20) DEFAULT 'AVAILABLE' NOT NULL REFERENCES DIE_STATUS(CODE),
     OVERRIDE_REASON VARCHAR(255),                  -- Required if calculated around gap < 3.000 mm
     PURCHASE_DATE DATE,
     DIE_MAKER VARCHAR(100),
@@ -282,8 +282,8 @@ The calculator is engineered for rapid sub-second operator decisions.
 +---------------------------------------------------------------------------------------------------------+
 |  MATCHING EXISTING DIES IN STOCK (For Selected 98T - 3 Ups)                                             |
 |  Serial No  | Customer            | Shape     | Across | Corner Rad | Location | Status    | Action    |
-|  RD-00412   | Sun Pharma Ltd      | Rectangle | 60 mm  | R 2.0 mm   | Rack B-04| ACTIVE    | [USE DIE] |
-|  RD-00891   | Varni Healthcare    | Rectangle | 59.5mm | R 1.5 mm   | Rack C-12| ACTIVE    | [USE DIE] |
+|  RD-00412   | Sun Pharma Ltd      | Rectangle | 60 mm  | R 2.0 mm   | Rack B-04| AVAILABLE    | [USE DIE] |
+|  RD-00891   | Varni Healthcare    | Rectangle | 59.5mm | R 1.5 mm   | Rack C-12| AVAILABLE    | [USE DIE] |
 +---------------------------------------------------------------------------------------------------------+
 |  [ 📐 Visual Layout Preview ]   [ 🖨️ Print Keyline Sheet ]   [ ➕ Create New Die From Selection ]        |
 +---------------------------------------------------------------------------------------------------------+
