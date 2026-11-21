@@ -542,6 +542,8 @@ function TDieVixBackupService.RestoreDatabase(
 ): TRestoreResult;
 var
   Restore: TFDIBRestore;
+  PreRestore: TFDIBBackup;
+  SnapshotPath: string;
   DriverLink: TFDPhysFBDriverLink;
   OwnsDriverLink: Boolean;
   Cfg: TDatabaseConfig;
@@ -574,8 +576,6 @@ begin
       Exit;
     end;
 
-    if FileExists(TargetDb) then
-      TFile.Copy(TargetDb, TargetDb + '.pre_restore_' + FormatDateTime('yyyymmdd_hhnnss_zzz', Now) + '.bak', False);
     ForceDirectories(ExtractFilePath(TargetDb));
     EmitLog('Initializing Firebird database restore...', LogList);
     EmitLog('Source Backup Archive: ' + SourceFbk, LogList);
@@ -621,6 +621,25 @@ begin
 
       Restore.OnProgress := DoServiceProgress;
 
+      // A physical copy of an attached Firebird file is not a consistent backup.
+      // Complete a logical backup before roReplace can touch the target database.
+      if FileExists(TargetDb) then
+      begin
+        SnapshotPath := TargetDb + '.pre_restore_' + FormatDateTime('yyyymmdd_hhnnss_zzz', Now) + '.fbk';
+        PreRestore := TFDIBBackup.Create(nil);
+        try
+          PreRestore.DriverLink := Restore.DriverLink;
+          PreRestore.Protocol := Restore.Protocol;
+          PreRestore.Host := Restore.Host;
+          PreRestore.Port := Restore.Port;
+          PreRestore.UserName := Restore.UserName;
+          PreRestore.Password := Restore.Password;
+          PreRestore.Database := TargetDb;
+          PreRestore.BackupFiles.Add(SnapshotPath);
+          PreRestore.Backup;
+        finally PreRestore.Free; end;
+        EmitLog('Created pre-restore backup: ' + SnapshotPath, LogList);
+      end;
       EmitLog('Connecting to Firebird Services API and initiating database restore...', LogList);
       Restore.Restore;
     finally
@@ -1205,6 +1224,7 @@ var
   Reports: TJSONArray;
   Entry: TJSONValue;
   ExpectedHash, ReportName: string;
+  VerifiedReports: TStringList;
 begin
   Result := TRestoreResult.CreateFailure('');
   Stopwatch := Now;
@@ -1221,7 +1241,9 @@ begin
 
     if ATargetDbPath <> '' then
       if SameFileName(TPath.GetFullPath(ATargetDbPath),
-        TPath.GetFullPath(TDieVixConnectionManager.Instance.Config.Database)) then
+        TPath.GetFullPath(TDieVixConnectionManager.Instance.Config.Database)) or
+        SameFileName(TPath.GetFullPath(ATargetDbPath),
+        TPath.GetFullPath(TDieVixConnectionManager.Instance.GetConnection.Params.Database)) then
         raise Exception.Create('Cannot restore over the connected database.');
     ForceDirectories(TempDir);
     if (ATargetReportsDir <> '') then
@@ -1244,25 +1266,30 @@ begin
     if not AIgnoreChecksums then
     begin
       if not FileExists(ManifestFile) then
-        raise Exception.Create('Backup manifest missing.');
+        raise Exception.Create('Backup manifest missing. Legacy bundles require AIgnoreChecksums=True after manual verification.');
       Manifest := TJSONObject.ParseJSONValue(TFile.ReadAllText(ManifestFile, TEncoding.UTF8)) as TJSONObject;
       try
         if Manifest = nil then raise Exception.Create('Invalid backup manifest.');
         FbkExtracted := TPath.Combine(TempDir, 'database\dievix.fbk');
         ExpectedHash := Manifest.GetValue<string>('DatabaseSHA256', '');
         if (ExpectedHash = '') or not FileExists(FbkExtracted) then
-          raise Exception.Create('Database checksum or backup missing.');
+          raise Exception.Create('Database checksum or backup missing. Legacy bundles require AIgnoreChecksums=True after manual verification.');
         if not SameText(ExpectedHash, THashSHA2.GetHashStringFromFile(FbkExtracted)) then
           raise Exception.Create('Database checksum mismatch.');
         Reports := Manifest.GetValue<TJSONArray>('Reports');
         if Reports = nil then raise Exception.Create('Report manifest missing.');
-        VrtFiles := TDirectory.GetFiles(TPath.Combine(TempDir, 'reports'), '*.vrt');
+        VrtFiles := TDirectory.GetFiles(TempDir, '*.vrt', TSearchOption.soAllDirectories);
         if Length(VrtFiles) <> Reports.Count then raise Exception.Create('Report manifest count mismatch.');
+        VerifiedReports := TStringList.Create;
+        VerifiedReports.CaseSensitive := False;
+        try
         for Entry in Reports do
         begin
           ReportName := Entry.GetValue<string>('FileName');
           if (ReportName = '') or (ExtractFileName(ReportName) <> ReportName) then
             raise Exception.Create('Invalid report filename in manifest.');
+          if VerifiedReports.IndexOf(ReportName) >= 0 then raise Exception.Create('Duplicate report in manifest.');
+          VerifiedReports.Add(ReportName);
           DestFile := TPath.Combine(TPath.Combine(TempDir, 'reports'), ReportName);
           ExpectedHash := Entry.GetValue<string>('SHA256', '');
           if (ExpectedHash = '') or not FileExists(DestFile) then
@@ -1270,24 +1297,23 @@ begin
           if not SameText(ExpectedHash, THashSHA2.GetHashStringFromFile(DestFile)) then
             raise Exception.Create('Report checksum mismatch: ' + ReportName);
         end;
+        finally
+          VerifiedReports.Free;
+        end;
         EmitLog('Verified SHA-256 hashes for database and report files.', LogList);
       finally
         Manifest.Free;
       end;
     end;
 
-    // 1. Restore reports
     VrtFiles := TDirectory.GetFiles(TempDir, '*.vrt', TSearchOption.soAllDirectories);
     for I := 0 to High(VrtFiles) do
     begin
-      Content := TFile.ReadAllText(VrtFiles[I], TEncoding.UTF8);
-      if ValidateReportTemplateJson(Content, Title, ValErr) then
-      begin
-        DestFile := TPath.Combine(TargetRep, ExtractFileName(VrtFiles[I]));
-        TFile.Copy(VrtFiles[I], DestFile, AOverwrite);
-        Inc(RestoredCount);
-        EmitLog('Restored report template: ' + ExtractFileName(VrtFiles[I]), LogList);
-      end;
+      DestFile := TPath.Combine(TargetRep, ExtractFileName(VrtFiles[I]));
+      if FileExists(DestFile) and not AOverwrite then
+        raise Exception.Create('Report already exists and overwrite is disabled: ' + DestFile);
+      if not ValidateReportTemplateJson(TFile.ReadAllText(VrtFiles[I], TEncoding.UTF8), Title, ValErr) then
+        raise Exception.Create('Invalid report template: ' + ValErr);
     end;
 
     // 2. Restore database if target db path provided and fbk exists
@@ -1310,6 +1336,20 @@ begin
         Exit;
       end;
       Inc(RestoredCount);
+    end;
+
+    // 1. Restore reports
+    VrtFiles := TDirectory.GetFiles(TempDir, '*.vrt', TSearchOption.soAllDirectories);
+    for I := 0 to High(VrtFiles) do
+    begin
+      Content := TFile.ReadAllText(VrtFiles[I], TEncoding.UTF8);
+      if ValidateReportTemplateJson(Content, Title, ValErr) then
+      begin
+        DestFile := TPath.Combine(TargetRep, ExtractFileName(VrtFiles[I]));
+        TFile.Copy(VrtFiles[I], DestFile, AOverwrite);
+        Inc(RestoredCount);
+        EmitLog('Restored report template: ' + ExtractFileName(VrtFiles[I]), LogList);
+      end;
     end;
 
     Result.Success := True;

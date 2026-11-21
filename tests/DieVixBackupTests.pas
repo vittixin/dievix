@@ -13,6 +13,7 @@ uses
   System.IOUtils,
   System.Zip,
   System.JSON,
+  FireDAC.Comp.Client,
   DUnitX.TestFramework,
   DieVix.Domain,
   DieVix.ConnectionManager,
@@ -72,6 +73,8 @@ type
     procedure TestEnumerateBackupsCatalog;
     [Test]
     procedure RestoreRejectsMissingChecksumsAndConnectedDatabase;
+    [Test] procedure ReportHashAndLegacyBundleVerification;
+    [Test] procedure PreRestoreBackupContainsPreviousDatabase;
   end;
 
 implementation
@@ -424,6 +427,121 @@ begin
   R := FBackupService.RestoreDatabase(FakeBackup, TDieVixConnectionManager.Instance.Config.Database);
   Assert.IsFalse(R.Success);
   Assert.IsTrue(R.ErrorMessage.Contains('connected database'), R.ErrorMessage);
+end;
+
+procedure TDieVixBackupTests.ReportHashAndLegacyBundleVerification;
+var
+  Original, Changed, OutputDir, Name, Text, ReportName: string;
+  R: TRestoreResult; B: TBackupResult; Src, Dest: TZipFile;
+  Bytes: TBytes; Stream: TBytesStream; Manifest: TJSONObject;
+  procedure Rewrite(const ALegacy: Boolean);
+  var I: Integer; Entry: TJSONValue;
+  begin
+    Src := TZipFile.Create; Dest := TZipFile.Create;
+    try
+      Src.Open(Original,zmRead); Dest.Open(Changed,zmWrite);
+      for I := 0 to Src.FileCount-1 do
+      begin
+        Name := Src.FileNames[I]; Src.Read(Name,Bytes);
+        if ALegacy and (Name='backup_manifest.json') then
+        begin
+          Manifest := TJSONObject.ParseJSONValue(TEncoding.UTF8.GetString(Bytes)) as TJSONObject;
+          try
+            Manifest.RemovePair('DatabaseSHA256').Free;
+            for Entry in Manifest.GetValue<TJSONArray>('Reports') do
+              TJSONObject(Entry).RemovePair('SHA256').Free;
+            Bytes := TEncoding.UTF8.GetBytes(Manifest.ToJSON);
+          finally Manifest.Free; end;
+        end
+        else if not ALegacy and (Name=ReportName) then
+        begin
+          SetLength(Bytes,Length(Bytes)+1);
+          Bytes[High(Bytes)] := 10;
+        end;
+        Stream := TBytesStream.Create(Bytes);
+        try Dest.Add(Stream,Name); finally Stream.Free; end;
+      end;
+      Dest.Close; Src.Close;
+    finally Dest.Free; Src.Free; end;
+  end;
+begin
+  Original := TPath.Combine(FTestWorkDir,'hash-original.zip');
+  Changed := TPath.Combine(FTestWorkDir,'hash-changed.zip');
+  OutputDir := TPath.Combine(FTestWorkDir,'hash-restore');
+  B := FBackupService.BackupFullSystem(Original,'Test'); Assert.IsTrue(B.Success,B.ErrorMessage);
+  Src := TZipFile.Create;
+  try
+    Src.Open(Original,zmRead); Src.Read('backup_manifest.json',Bytes);
+    Manifest := TJSONObject.ParseJSONValue(TEncoding.UTF8.GetString(Bytes)) as TJSONObject;
+    try ReportName := 'reports/'+Manifest.GetValue<TJSONArray>('Reports').Items[0].GetValue<string>('FileName');
+    finally Manifest.Free; end;
+  finally Src.Free; end;
+  Rewrite(False);
+  R := FBackupService.RestoreFullSystem(Changed,'',OutputDir);
+  Assert.IsFalse(R.Success); Assert.IsTrue(R.ErrorMessage.Contains('Report checksum mismatch'),R.ErrorMessage);
+  for Text in R.LogMessages do Assert.IsFalse(Text.Contains('Verified SHA-256'));
+  R := FBackupService.RestoreFullSystem(Changed,'',OutputDir,False,True);
+  Assert.IsTrue(R.Success,R.ErrorMessage);
+  ReportName := 'database/dievix.fbk';
+  Rewrite(False);
+  R := FBackupService.RestoreFullSystem(Changed,'',OutputDir,True);
+  Assert.IsFalse(R.Success); Assert.IsTrue(R.ErrorMessage.Contains('Database checksum mismatch'),R.ErrorMessage);
+  R := FBackupService.RestoreFullSystem(Changed,'',OutputDir,True,True);
+  Assert.IsTrue(R.Success,R.ErrorMessage);
+  Rewrite(True);
+  R := FBackupService.RestoreFullSystem(Changed,'',OutputDir,True);
+  Assert.IsFalse(R.Success); Assert.IsTrue(R.ErrorMessage.Contains('Legacy bundles require AIgnoreChecksums=True'),R.ErrorMessage);
+  R := FBackupService.RestoreFullSystem(Changed,'',OutputDir,True,True);
+  Assert.IsTrue(R.Success,R.ErrorMessage);
+  // The untouched new bundle is the only path that may log verified hashes.
+  R := FBackupService.RestoreFullSystem(Original,'',OutputDir,True);
+  Assert.IsTrue(R.Success,R.ErrorMessage);
+  Assert.IsTrue(string.Join(#10,R.LogMessages).Contains('Verified SHA-256'));
+  // Connected database refusal happens before any report replacement.
+  Name := TDirectory.GetFiles(OutputDir,'*.vrt')[0];
+  Text := TFile.ReadAllText(Name);
+  R := FBackupService.RestoreFullSystem(Original,TDieVixConnectionManager.Instance.Config.Database,OutputDir,True);
+  Assert.IsFalse(R.Success); Assert.IsTrue(R.ErrorMessage.Contains('connected database'),R.ErrorMessage);
+  Assert.AreEqual(Text,TFile.ReadAllText(Name));
+  R := FBackupService.RestoreFullSystem(Original,TPath.Combine(FTestWorkDir,'must_not_create_test.fdb'),OutputDir);
+  Assert.IsFalse(R.Success); Assert.IsTrue(R.ErrorMessage.Contains('overwrite is disabled'),R.ErrorMessage);
+  Assert.IsFalse(TFile.Exists(TPath.Combine(FTestWorkDir,'must_not_create_test.fdb')));
+
+end;
+
+procedure TDieVixBackupTests.PreRestoreBackupContainsPreviousDatabase;
+var
+  M: TDieVixConnectionManager; Cfg: TDatabaseConfig; Q: TFDQuery;
+  Target,Source,Recovery: string; Copies: TArray<string>;
+  B: TBackupResult; R: TRestoreResult;
+begin
+  Target := TPath.Combine(FTestWorkDir,'restore_target_disposable_test.fdb');
+  Recovery := TPath.Combine(FTestWorkDir,'restore_recovery_disposable_test.fdb');
+  Source := TPath.Combine(FTestWorkDir,'restore_source.fbk');
+  M := TDieVixConnectionManager.Create;
+  try
+    Cfg := TDieVixConnectionManager.Instance.Config; Cfg.Database := Target; M.Config := Cfg;
+    M.CreateDatabaseIfMissing;
+    M.GetConnection.ExecSQL('CREATE TABLE ZZTEST_RESTORE_SENTINEL (ID INTEGER)');
+    M.GetConnection.ExecSQL('INSERT INTO ZZTEST_RESTORE_SENTINEL VALUES (42)');
+    M.GetConnection.Connected := False;
+    B := FBackupService.BackupDatabase(Source); Assert.IsTrue(B.Success,B.ErrorMessage);
+    R := FBackupService.RestoreDatabase(Source,Target);
+    Assert.IsFalse(R.Success); Assert.IsTrue(R.ErrorMessage.Contains('overwrite is disabled'),R.ErrorMessage);
+    Assert.AreEqual(0,Length(TDirectory.GetFiles(FTestWorkDir,'*.pre_restore_*.fbk')));
+    R := FBackupService.RestoreDatabase(Source,Target,8192,True);
+    Assert.IsTrue(R.Success,R.ErrorMessage);
+    Copies := TDirectory.GetFiles(FTestWorkDir,'*.pre_restore_*.fbk'); Assert.AreEqual(1,Length(Copies));
+    Assert.IsTrue(string.Join(#10,R.LogMessages).IndexOf('Created pre-restore backup:') <
+      string.Join(#10,R.LogMessages).IndexOf('initiating database restore'));
+    R := FBackupService.RestoreDatabase(Copies[0],Recovery);
+    Assert.IsTrue(R.Success,R.ErrorMessage);
+    Cfg.Database := Recovery; M.Config := Cfg;
+    Q := TFDQuery.Create(nil);
+    try
+      Q.Connection := M.GetConnection; Q.Open('SELECT ID FROM ZZTEST_RESTORE_SENTINEL'); Assert.AreEqual(42,Q.Fields[0].AsInteger);
+    finally Q.Free; end;
+  finally M.Free; end;
 end;
 
 initialization
