@@ -115,13 +115,15 @@ function TKeylineService.CalculateWebFit(
 ): TWebFitResult;
 var
   Mach: TMachine;
-  MaxWeb: Double;
+  MaxWeb, MinWeb: Double;
 begin
   MaxWeb := 0.0;
+  MinWeb := 0.0;
   if AMachineID > 0 then
   begin
     Mach := FMachineRepo.GetByID(AMachineID);
     MaxWeb := Mach.MaxWebWidthMm;
+    MinWeb := Mach.MinWebWidthMm;
   end;
 
   Result := CheckAcrossFit(
@@ -129,19 +131,10 @@ begin
     AAcrossUps,
     AAcrossGapMm,
     (ALeftMarginMm + ARightMarginMm) / 2.0, // average for engine check
-    MaxWeb
+    MaxWeb, MinWeb
   );
 
-  // Re-adjust exact separate margins
-  Result.RequiredWebWidthMm := Result.ToolingWidthMm + ALeftMarginMm + ARightMarginMm;
-  if MaxWeb > 0 then
-  begin
-    Result.Fits := Result.RequiredWebWidthMm <= MaxWeb;
-    if not Result.Fits then
-      Result.ExcessMm := Result.RequiredWebWidthMm - MaxWeb
-    else
-      Result.ExcessMm := 0.0;
-  end;
+
 end;
 
 function TKeylineService.FindMatchingDies(
@@ -321,7 +314,8 @@ begin
           // Web fit status
           WebFits := True;
           if (AInput.MachineID > 0) and (Mach.MaxWebWidthMm > 0.0) then
-            WebFits := TotalWebWidthMm <= Mach.MaxWebWidthMm;
+            WebFits := (TotalWebWidthUm <= MmToUm(Mach.MaxWebWidthMm))
+              and (TotalWebWidthUm >= MmToUm(Mach.MinWebWidthMm));
 
           // Pitch selection
           if AInput.PitchUm > 0 then
@@ -501,7 +495,7 @@ begin
                 else if not WebFits then
                 begin
                   Rec.MachineStatus := mfsExceedsWebWidth;
-                  Rec.MachineStatusText := Format('Layout (%0.1f mm) exceeds max web (%0.1f mm)', [
+                  Rec.MachineStatusText := Format('Layout (%0.1f mm) outside machine web range (max %0.1f mm)', [
                     TotalWebWidthMm, Mach.MaxWebWidthMm
                   ]);
                   if Rec.Category in [krcPreferred, krcValidAlternative] then

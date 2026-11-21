@@ -32,7 +32,7 @@ const
 
   { Default gap policy thresholds in micrometres }
   DEFAULT_MIN_GAP_UM = 3000;         // 3.000 mm (Standard recommended threshold)
-  DEFAULT_HARD_BLOCK_GAP_UM = 0;     // 0 = Disabled by default (separate policy)
+  DEFAULT_HARD_BLOCK_GAP_UM = 2400;  // Shop default; explicit 0 disables the block
   DEFAULT_MIN_GAP_MM = 3.0;
 
   { Standard production cylinder tooth counts (16 sizes in fleet) }
@@ -86,7 +86,11 @@ type
   end;
 
   { Machine web-width fit verification result }
+  TWebFitStatus = (wfsInvalid, wfsFits, wfsBelowMinimumWeb, wfsExceedsMaximumWeb, wfsNoLimitConfigured);
+
   TWebFitResult = record
+    Status: TWebFitStatus;
+    MinWebWidthMm: Double;
     AcrossUps: Integer;
     LabelAcrossMm: Double;
     AcrossGapMm: Double;
@@ -137,7 +141,8 @@ type
     const AAcrossUps: Integer;
     const AAcrossGapMm: Double;
     const AEdgeMarginMm: Double;
-    const AMaxWebWidthMm: Double
+    const AMaxWebWidthMm: Double;
+    const AMinWebWidthMm: Double = 0
   ): TWebFitResult;
 
   { Multi-ups cylinder recommendation algorithm }
@@ -412,7 +417,8 @@ function CheckAcrossFit(
   const AAcrossUps: Integer;
   const AAcrossGapMm: Double;
   const AEdgeMarginMm: Double;
-  const AMaxWebWidthMm: Double
+  const AMaxWebWidthMm: Double;
+  const AMinWebWidthMm: Double
 ): TWebFitResult;
 var
   LabelAcrossUm, AcrossGapUm, EdgeMarginUm, MaxWebWidthUm: Int64;
@@ -424,6 +430,7 @@ begin
   Result.AcrossGapMm := AAcrossGapMm;
   Result.EdgeMarginMm := AEdgeMarginMm;
   Result.MaxWebWidthMm := AMaxWebWidthMm;
+  Result.MinWebWidthMm := AMinWebWidthMm;
 
   if (AAcrossUps <= 0) or (ALabelAcrossMm <= 0.0) then
   begin
@@ -449,12 +456,15 @@ begin
 
   if MaxWebWidthUm <= 0 then
   begin
-    Result.Fits := True;
+    Result.Status := wfsNoLimitConfigured;
+    Result.Fits := False;
     Result.ExcessMm := 0.0;
   end
   else
   begin
+    Result.Status := wfsFits;
     Result.Fits := (RequiredWebWidthUm <= MaxWebWidthUm);
+    if not Result.Fits then Result.Status := wfsExceedsMaximumWeb;
     if not Result.Fits then
     begin
       ExcessUm := RequiredWebWidthUm - MaxWebWidthUm;
@@ -462,6 +472,11 @@ begin
     end
     else
       Result.ExcessMm := 0.0;
+  end;
+  if RequiredWebWidthUm < MmToUm(AMinWebWidthMm) then
+  begin
+    Result.Fits := False;
+    Result.Status := wfsBelowMinimumWeb;
   end;
 end;
 

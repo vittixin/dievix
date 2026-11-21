@@ -47,6 +47,8 @@ type
 
     [Test]
     procedure TestAcrossWebFitCheck;
+    [Test]
+    procedure WebMinimumAndUnconfiguredLimit;
 
     [Test]
     procedure TestAcrossWebFitOverflow;
@@ -438,6 +440,20 @@ begin
   WebFit := CheckAcrossFit(50.001, 2, 3.001, 5.001, 113.004);
   Assert.IsFalse(WebFit.Fits, '1 um deficit must fail fit check');
   Assert.AreEqual(0.001, WebFit.ExcessMm, 0.0001);
+end;
+
+procedure TDieVixCalculationTests.WebMinimumAndUnconfiguredLimit;
+var
+  Fit: TWebFitResult;
+begin
+  Fit := CheckAcrossFit(40, 1, 0, 0, 200, 50);
+  Assert.IsFalse(Fit.Fits);
+  Assert.AreEqual(wfsBelowMinimumWeb, Fit.Status);
+  Fit := CheckAcrossFit(50, 1, 0, 0, 200, 50);
+  Assert.IsTrue(Fit.Fits);
+  Fit := CheckAcrossFit(50, 1, 0, 0, 0);
+  Assert.IsFalse(Fit.Fits);
+  Assert.AreEqual(wfsNoLimitConfigured, Fit.Status);
 end;
 
 initialization

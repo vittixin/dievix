@@ -564,7 +564,8 @@ var
 begin
   // Machine ID = 0 (no machine specified)
   FitRes := FKeylineService.CalculateWebFit(50.0, 2, 3.0, 5.0, 5.0, 0);
-  Assert.IsTrue(FitRes.Fits, 'Missing machine width must default to fitting without crashing');
+  Assert.IsFalse(FitRes.Fits);
+  Assert.AreEqual(wfsNoLimitConfigured, FitRes.Status);
   Assert.AreEqual(0.0, FitRes.MaxWebWidthMm, 0.001, 'MaxWebWidthMm must be 0');
 end;
 

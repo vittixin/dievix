@@ -1,0 +1,5 @@
+-- Preserve every explicit installation value, including 0 (disabled).
+INSERT INTO APP_SETTING (SETTING_KEY, SETTING_VALUE, DESCRIPTION)
+SELECT 'HARD_BLOCK_GAP_UM', '2400', 'Hard block threshold in micrometres'
+FROM RDB$DATABASE
+WHERE NOT EXISTS (SELECT 1 FROM APP_SETTING WHERE SETTING_KEY = 'HARD_BLOCK_GAP_UM');

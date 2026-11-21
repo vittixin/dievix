@@ -1083,6 +1083,15 @@ LEFT JOIN DIE_STATUS S ON D.STATUS_CODE = S.CODE;
 
 /* --- End Migration: V012__live_gap_policy.sql --- */
 
+/* --- Begin Migration: V013__hard_block_default.sql --- */
+-- Preserve every explicit installation value, including 0 (disabled).
+INSERT INTO APP_SETTING (SETTING_KEY, SETTING_VALUE, DESCRIPTION)
+SELECT 'HARD_BLOCK_GAP_UM', '2400', 'Hard block threshold in micrometres'
+FROM RDB$DATABASE
+WHERE NOT EXISTS (SELECT 1 FROM APP_SETTING WHERE SETTING_KEY = 'HARD_BLOCK_GAP_UM');
+
+/* --- End Migration: V013__hard_block_default.sql --- */
+
 /* =============================================================================
    Consolidated Schema Version Registration
    Pre-populates SCHEMA_VERSION so migration runner recognizes all applied scripts.
@@ -1099,4 +1108,5 @@ UPDATE OR INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME) VALUES (9, 'V009
 UPDATE OR INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME) VALUES (10, 'V010__schema_version_checksum.sql') MATCHING (VERSION_NUM);
 UPDATE OR INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME) VALUES (11, 'V011__die_gap_status_and_precision.sql') MATCHING (VERSION_NUM);
 UPDATE OR INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME) VALUES (12, 'V012__live_gap_policy.sql') MATCHING (VERSION_NUM);
+UPDATE OR INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME) VALUES (13, 'V013__hard_block_default.sql') MATCHING (VERSION_NUM);
 
