@@ -32,6 +32,7 @@ const
 
   { Default gap policy thresholds in micrometres }
   DEFAULT_MIN_GAP_UM = 3000;         // 3.000 mm (Standard recommended threshold)
+  ROTATION_TOLERANCE_UM = 0;
   DEFAULT_HARD_BLOCK_GAP_UM = 2400;  // Shop default; explicit 0 disables the block
   DEFAULT_MIN_GAP_MM = 3.0;
 
@@ -711,7 +712,7 @@ begin
     Exit(True);
 
   // Multi-ups: only bi-directional if around and across sizes are identical
-  Result := (Abs(AAroundSizeMm - AAcrossSizeMm) < 0.001);
+  Result := (Abs(MmToUm(AAroundSizeMm) - MmToUm(AAcrossSizeMm)) <= ROTATION_TOLERANCE_UM);
 end;
 
 function CanFlatbedDieRotate(
@@ -741,15 +742,15 @@ begin
   AIsRotated := False;
 
   // Direct orientation match
-  if (Abs(ADieAroundMm - ATargetAroundMm) <= AToleranceMm) and
-     (Abs(ADieAcrossMm - ATargetAcrossMm) <= AToleranceMm) then
+  if (Abs(MmToUm(ADieAroundMm) - MmToUm(ATargetAroundMm)) <= MmToUm(AToleranceMm)) and
+     (Abs(MmToUm(ADieAcrossMm) - MmToUm(ATargetAcrossMm)) <= MmToUm(AToleranceMm)) then
     Exit(True);
 
   // 90-degree rotated match if die supports rotation
   if ACanRotate then
   begin
-    if (Abs(ADieAroundMm - ATargetAcrossMm) <= AToleranceMm) and
-       (Abs(ADieAcrossMm - ATargetAroundMm) <= AToleranceMm) then
+    if (Abs(MmToUm(ADieAroundMm) - MmToUm(ATargetAcrossMm)) <= MmToUm(AToleranceMm)) and
+       (Abs(MmToUm(ADieAcrossMm) - MmToUm(ATargetAroundMm)) <= MmToUm(AToleranceMm)) then
     begin
       AIsRotated := True;
       Exit(True);

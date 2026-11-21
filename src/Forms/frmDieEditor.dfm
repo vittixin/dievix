@@ -336,7 +336,7 @@ object frmDieEditor: TfrmDieEditor
           Width = 100
           Height = 23
           TabOrder = 1
-          Text = '3175'
+          Text = ''
           OnChange = DimensionChange
         end
         object edtAroundSize: TEdit
@@ -381,7 +381,7 @@ object frmDieEditor: TfrmDieEditor
           Width = 80
           Height = 23
           TabOrder = 6
-          Text = '3.000'
+          Text = ''
           OnChange = ControlChange
         end
         object edtCornerRadius: TEdit
@@ -489,7 +489,7 @@ object frmDieEditor: TfrmDieEditor
           Top = 58
           Width = 100
           Height = 15
-          Caption = '3.000 mm'
+          Caption = 'configured minimum gap'
           Font.Charset = DEFAULT_CHARSET
           Font.Color = clWindowText
           Font.Height = -12
@@ -548,7 +548,7 @@ object frmDieEditor: TfrmDieEditor
           Top = 95
           Width = 240
           Height = 15
-          Caption = 'Override Reason (Mandatory if gap < 3.000 mm):'
+          Caption = 'Override Reason (Mandatory if gap < configured minimum gap):'
           Font.Charset = DEFAULT_CHARSET
           Font.Color = 1973790
           Font.Height = -12

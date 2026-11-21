@@ -476,11 +476,12 @@ begin
   Qry := TFDQuery.Create(nil);
   try
     Qry.Connection := FConn;
+    FConn.ExecSQL('INSERT INTO CYLINDER_SIZE (TEETH, PITCH_UM, IS_ACTIVE) VALUES (157, 3000, 1)');
     // Insert a die with custom pitch 3000 um on seeded 96T cylinder
     // (96 teeth * 3000 um = 288.000 mm, 3 ups of 94.0mm -> gap = (288 - 282)/3 = 2.000 mm)
     Qry.SQL.Text :=
       'INSERT INTO DIE (SERIAL_NO, TEETH, PITCH_UM, AROUND_SIZE_MM, ACROSS_SIZE_MM, AROUND_UPS, ACROSS_UPS, CREATED_BY) ' +
-      'VALUES (''ZZTEST-PITCH-001'', 96, 3000, 94.000, 50.000, 3, 1, ''TEST'') ' +
+      'VALUES (''ZZTEST-PITCH-001'', 157, 3000, 155.000, 50.000, 3, 1, ''TEST'') ' +
       'RETURNING ID';
     Qry.Open;
     DieID := Qry.Fields[0].AsInteger;
@@ -490,7 +491,7 @@ begin
     Qry.SQL.Text := 'SELECT COMPUTED_REPEAT_MM, COMPUTED_AROUND_GAP_MM FROM DIE WHERE ID = :ID';
     Qry.ParamByName('ID').AsInteger := DieID;
     Qry.Open;
-    Assert.AreEqual(288.000, Qry.FieldByName('COMPUTED_REPEAT_MM').AsFloat, 0.001, 'Repeat must be 96 * 3000 / 1000 = 288.000 mm');
+    Assert.AreEqual(471.000, Qry.FieldByName('COMPUTED_REPEAT_MM').AsFloat, 0.001, 'Repeat must be 96 * 3000 / 1000 = 288.000 mm');
     Assert.AreEqual(2.000, Qry.FieldByName('COMPUTED_AROUND_GAP_MM').AsFloat, 0.001, 'Around gap must be (288 - 282) / 3 = 2.000 mm');
     Qry.Close;
 
@@ -499,6 +500,7 @@ begin
     Qry.ParamByName('ID').AsInteger := DieID;
     Qry.ExecSQL;
   finally
+    FConn.ExecSQL('DELETE FROM CYLINDER_SIZE WHERE TEETH = 157');
     Qry.Free;
   end;
 end;
@@ -513,8 +515,8 @@ begin
     Qry.Connection := FConn;
     // Insert a test die with 2.800 mm gap (standard 96T, 3 ups of 98.8mm -> repeat 304.8mm, cut 296.4mm -> gap = 8.4/3 = 2.800 mm)
     Qry.SQL.Text :=
-      'INSERT INTO DIE (SERIAL_NO, TEETH, PITCH_UM, AROUND_SIZE_MM, ACROSS_SIZE_MM, AROUND_UPS, ACROSS_UPS, CREATED_BY) ' +
-      'VALUES (''ZZTEST-GAP-VIEW-TEST'', 96, 3175, 98.800, 50.000, 3, 1, ''TEST'') ' +
+      'INSERT INTO DIE (SERIAL_NO, TEETH, PITCH_UM, AROUND_SIZE_MM, ACROSS_SIZE_MM, AROUND_UPS, ACROSS_UPS, CREATED_BY, AROUND_GAP_UM) ' +
+      'VALUES (''ZZTEST-GAP-VIEW-TEST'', 96, 3175, 98.800, 50.000, 3, 1, ''TEST'', 2800) ' +
       'RETURNING ID';
     Qry.Open;
     DieID := Qry.Fields[0].AsInteger;
@@ -570,7 +572,7 @@ begin
     DeleteFile(FreshDbPath);
 
   // Count existing migration files in migrations directory
-  MigFiles := TDirectory.GetFiles('..\migrations', 'V*.sql');
+  MigFiles := TDirectory.GetFiles(TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), '..\migrations')), 'V*.sql');
   TotalExpected := Length(MigFiles);
   Assert.IsTrue(TotalExpected >= 5, 'Must have at least 5 migration files (V001..V005)');
 
@@ -603,7 +605,7 @@ begin
     FreshCfg.VendorLib := 'C:\Program Files (x86)\Firebird\Firebird_5_0\fbclient.dll';
     FreshMgr.Config := FreshCfg;
 
-    Success := FreshMgr.ApplyMigrations('..\migrations', AppliedCount, LogText);
+    Success := FreshMgr.ApplyMigrations(TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), '..\migrations')), AppliedCount, LogText);
     Assert.IsTrue(Success, 'ApplyMigrations must succeed on fresh database. Log: ' + LogText);
     Assert.AreEqual(TotalExpected, AppliedCount, 'Applied count must match total migration files');
 
@@ -624,12 +626,15 @@ begin
         Qry.Next;
       end;
       Qry.Close;
+      Qry.Open('SELECT SETTING_VALUE FROM APP_SETTING WHERE SETTING_KEY = ''HARD_BLOCK_GAP_UM''');
+      Assert.AreEqual(IntToStr(DEFAULT_HARD_BLOCK_GAP_UM), Qry.Fields[0].AsString);
+      Qry.Close;
     finally
       Qry.Free;
     end;
 
     // Second run: verify idempotency (0 applied)
-    Success := FreshMgr.ApplyMigrations('..\migrations', AppliedCount, LogText);
+    Success := FreshMgr.ApplyMigrations(TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), '..\migrations')), AppliedCount, LogText);
     Assert.IsTrue(Success, 'Second run must succeed idempotently');
     Assert.AreEqual(0, AppliedCount, 'Second run must apply 0 migrations');
   finally
@@ -693,13 +698,14 @@ var
   begin
     Qry.SQL.Text :=
       'INSERT INTO DIE (SERIAL_NO, CUSTOMER_ID, MEDIA_ID, TEETH, AROUND_SIZE_MM, ACROSS_SIZE_MM, ' +
-      '                 AROUND_UPS, ACROSS_UPS, STATUS_CODE, PITCH_UM) ' +
-      'VALUES (:SERIAL, :CUST, :MEDIA, 66, :AROUND, 50.0, 1, 1, ''AVAILABLE'', 3175) ' +
+      '                 AROUND_UPS, ACROSS_UPS, STATUS_CODE, PITCH_UM, AROUND_GAP_UM) ' +
+      'VALUES (:SERIAL, :CUST, :MEDIA, 66, :AROUND, 50.0, 1, 1, ''AVAILABLE'', 3175, :GAP) ' +
       'RETURNING ID';
     Qry.ParamByName('SERIAL').AsString := ASerial;
-    Qry.ParamByName('CUST').AsInteger := CustID;
-    Qry.ParamByName('MEDIA').AsInteger := MediaID;
+    if CustID > 0 then Qry.ParamByName('CUST').AsInteger := CustID else Qry.ParamByName('CUST').Clear;
+    if MediaID > 0 then Qry.ParamByName('MEDIA').AsInteger := MediaID else Qry.ParamByName('MEDIA').Clear;
     Qry.ParamByName('AROUND').AsFloat := AAroundSize;
+    Qry.ParamByName('GAP').AsLargeInt := (Int64(66) * STANDARD_PITCH_UM - Int64(1) * MmToUm(AAroundSize)) div 1;
     Qry.Open;
     Result := Qry.Fields[0].AsInteger;
     Qry.Close;
@@ -715,7 +721,7 @@ begin
     if not Qry.IsEmpty then
       CustID := Qry.Fields[0].AsInteger
     else
-      CustID := 1;
+      CustID := 0;
     Qry.Close;
 
     Qry.SQL.Text := 'SELECT FIRST 1 ID FROM MEDIA';
@@ -723,7 +729,7 @@ begin
     if not Qry.IsEmpty then
       MediaID := Qry.Fields[0].AsInteger
     else
-      MediaID := 1;
+      MediaID := 0;
     Qry.Close;
 
     // Clean up any test dies
@@ -1106,14 +1112,15 @@ var
   begin
     Qry.SQL.Text :=
       'INSERT INTO DIE (SERIAL_NO, CUSTOMER_ID, MEDIA_ID, TEETH, AROUND_SIZE_MM, ACROSS_SIZE_MM, ' +
-      '                 AROUND_UPS, ACROSS_UPS, STATUS_CODE, PITCH_UM) ' +
-      'VALUES (:SERIAL, :CUST, :MEDIA, :TEETH, :AROUND, 50.0, :UPS, 1, ''AVAILABLE'', 3175) ' +
+      '                 AROUND_UPS, ACROSS_UPS, STATUS_CODE, PITCH_UM, AROUND_GAP_UM) ' +
+      'VALUES (:SERIAL, :CUST, :MEDIA, :TEETH, :AROUND, 50.0, :UPS, 1, ''AVAILABLE'', 3175, :GAP) ' +
       'RETURNING ID';
     Qry.ParamByName('SERIAL').AsString := ASerial;
-    Qry.ParamByName('CUST').AsInteger := CustID;
-    Qry.ParamByName('MEDIA').AsInteger := MediaID;
+    if CustID > 0 then Qry.ParamByName('CUST').AsInteger := CustID else Qry.ParamByName('CUST').Clear;
+    if MediaID > 0 then Qry.ParamByName('MEDIA').AsInteger := MediaID else Qry.ParamByName('MEDIA').Clear;
     Qry.ParamByName('TEETH').AsInteger := ATeeth;
     Qry.ParamByName('AROUND').AsFloat := AAroundSize;
+    Qry.ParamByName('GAP').AsLargeInt := (Int64(ATeeth) * STANDARD_PITCH_UM - Int64(AUps) * MmToUm(AAroundSize)) div AUps;
     Qry.ParamByName('UPS').AsInteger := AUps;
     Qry.Open;
     Result := Qry.Fields[0].AsInteger;
@@ -1146,7 +1153,7 @@ begin
     if not Qry.IsEmpty then
       CustID := Qry.Fields[0].AsInteger
     else
-      CustID := 1;
+      CustID := 0;
     Qry.Close;
 
     Qry.SQL.Text := 'SELECT FIRST 1 ID FROM MEDIA';
@@ -1154,7 +1161,7 @@ begin
     if not Qry.IsEmpty then
       MediaID := Qry.Fields[0].AsInteger
     else
-      MediaID := 1;
+      MediaID := 0;
     Qry.Close;
 
     // Clean up any test dies

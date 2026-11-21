@@ -479,7 +479,7 @@ object frmDieRegister: TfrmDieRegister
       Width = 420
       Height = 15
       Caption = 
-        '* Dies with around gap < 3.000 mm require production management override.'
+        '* Dies with around gap < configured minimum gap require production management override.'
       Font.Charset = DEFAULT_CHARSET
       Font.Color = 1973790
       Font.Height = -11

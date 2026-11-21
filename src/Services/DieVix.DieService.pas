@@ -297,6 +297,7 @@ var
   NormSerial: string;
   GapRes: TGapResult;
   UpdatedOK: Boolean;
+  Cylinder: TCylinder;
 begin
   NormSerial := Trim(ADie.SerialNo);
   if (ADie.ID = 0) and (NormSerial = '') then
@@ -306,6 +307,13 @@ begin
   // 1. Check duplicate serial
   if CheckDuplicateSerial(NormSerial, ADie.ID) then
     raise EDieVixDuplicateException.CreateFmt('Die Serial "%s" already exists in the system.', [NormSerial]);
+
+  Cylinder := FCylinderRepo.GetByTeeth(ADie.Teeth);
+  if (Cylinder.Teeth <= 0) or not Cylinder.IsActive then
+    raise EDieVixValidationException.Create('Select an active cylinder.');
+  if (ADie.PitchUm > 0) and (ADie.PitchUm <> Cylinder.PitchUm) then
+    raise EDieVixValidationException.Create('Die pitch must match the cylinder pitch.');
+  ADie.PitchUm := Cylinder.PitchUm;
 
   // 2. Perform live calculation
   GapRes := CalculateDieGeometry(ADie.Teeth, ADie.AroundSizeMm, ADie.AroundUps, ADie.PitchUm);

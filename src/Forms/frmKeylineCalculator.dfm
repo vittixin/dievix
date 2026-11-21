@@ -346,7 +346,7 @@ object frmKeylineCalculator: TfrmKeylineCalculator
         Font.Style = []
         ParentFont = False
         TabOrder = 0
-        Text = '3.000'
+        Text = ''
       end
       object edtAcrossGap: TEdit
         Left = 156
@@ -356,7 +356,7 @@ object frmKeylineCalculator: TfrmKeylineCalculator
         Font.Style = []
         ParentFont = False
         TabOrder = 1
-        Text = '3.000'
+        Text = ''
       end
       object edtLeftMargin: TEdit
         Left = 12

@@ -13,6 +13,7 @@ interface
 uses
   Winapi.Windows,
   System.SysUtils,
+  DieVix.CalculationEngine,
   System.Classes,
   System.IniFiles,
   System.IOUtils,
@@ -867,6 +868,8 @@ var
   I: Integer;
   TableExistedBefore: Boolean;
   NonAtomicScript: Boolean;
+  NewInstallation: Boolean;
+  ChecksumColumnBefore: Boolean;
 
   function HasSchemaVersionTable: Boolean;
   begin
@@ -885,19 +888,13 @@ var
 
   function HasChecksumColumn: Boolean;
   begin
-    if not Conn.InTransaction then
-      Conn.StartTransaction;
-    try
-      Qry.SQL.Text :=
-        'SELECT 1 FROM RDB$RELATION_FIELDS ' +
-        'WHERE RDB$RELATION_NAME = ''SCHEMA_VERSION'' AND RDB$FIELD_NAME = ''CHECKSUM''';
-      Qry.Open;
-      Result := not Qry.IsEmpty;
-      Qry.Close;
-    finally
-      if Conn.InTransaction then
-        Conn.Commit;
-    end;
+    // Inspect metadata without committing the caller's migration transaction.
+    Qry.SQL.Text :=
+      'SELECT 1 FROM RDB$RELATION_FIELDS ' +
+      'WHERE RDB$RELATION_NAME = ''SCHEMA_VERSION'' AND RDB$FIELD_NAME = ''CHECKSUM''';
+    Qry.Open;
+    Result := not Qry.IsEmpty;
+    Qry.Close;
   end;
 
 begin
@@ -960,6 +957,8 @@ begin
       Script.ScriptOptions.BreakOnError := True;
       Script.ScriptOptions.CommitEachNCommands := 0;
 
+      NewInstallation := not HasSchemaVersionTable;
+
       // 5. Apply each unapplied migration atomically inside a transaction
       for Item in MigrationList do
       begin
@@ -1011,6 +1010,7 @@ begin
         if not Applied then
         begin
           ALog := ALog + Format('Applying %s...', [Item.FileName]) + sLineBreak;
+          ChecksumColumnBefore := TableExistedBefore and HasChecksumColumn;
           if not Conn.InTransaction then
             Conn.StartTransaction;
           try
@@ -1057,7 +1057,7 @@ begin
             if not Conn.InTransaction then
               Conn.StartTransaction;
 
-            if HasChecksumColumn then
+            if ChecksumColumnBefore then
             begin
               Qry.SQL.Text :=
                 'UPDATE OR INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME, CHECKSUM, APPLIED_AT) ' +
@@ -1075,6 +1075,8 @@ begin
               Qry.ParamByName('N').AsString := Item.FileName;
             end;
             Qry.ExecSQL;
+            if NewInstallation and (Item.Version = 13) then
+              Conn.ExecSQL('UPDATE APP_SETTING SET SETTING_VALUE = :VALUE WHERE SETTING_KEY = ''HARD_BLOCK_GAP_UM''', [IntToStr(DEFAULT_HARD_BLOCK_GAP_UM)]);
             if NonAtomicScript and (Item.Version > 1) then
               Conn.ExecSQL('DELETE FROM APP_SETTING WHERE SETTING_KEY = ''MIGRATION_PENDING''');
 

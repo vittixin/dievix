@@ -102,7 +102,7 @@ object frmSettings: TfrmSettings
         Width = 100
         Height = 23
         TabOrder = 0
-        Text = '3.000'
+        Text = ''
       end
       object edtHardBlockMm: TEdit
         Left = 20
@@ -147,7 +147,7 @@ object frmSettings: TfrmSettings
         Width = 100
         Height = 23
         TabOrder = 0
-        Text = '3.000'
+        Text = ''
       end
       object edtCornerRadiusMm: TEdit
         Left = 180
@@ -199,7 +199,7 @@ object frmSettings: TfrmSettings
         Width = 120
         Height = 23
         TabOrder = 0
-        Text = '3175'
+        Text = ''
       end
     end
     object grpBackup: TGroupBox

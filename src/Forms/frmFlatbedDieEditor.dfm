@@ -377,7 +377,7 @@ object frmFlatbedDieEditor: TfrmFlatbedDieEditor
           Font.Name = 'Segoe UI'
           ParentFont = False
           TabOrder = 4
-          Text = '3.000'
+          Text = ''
           OnChange = DimensionChange
         end
         object edtAcrossGap: TEdit
@@ -388,7 +388,7 @@ object frmFlatbedDieEditor: TfrmFlatbedDieEditor
           Font.Name = 'Segoe UI'
           ParentFont = False
           TabOrder = 5
-          Text = '3.000'
+          Text = ''
           OnChange = DimensionChange
         end
         object edtCornerRadius: TEdit

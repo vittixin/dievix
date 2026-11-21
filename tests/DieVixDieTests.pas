@@ -215,6 +215,8 @@ type
     procedure DeletePolicyRefusals;
     [Test]
     procedure FieldAuditDiff;
+    [Test]
+    procedure RejectInactiveCylinderAndPitchMismatch;
   private
     function CreateAndSaveTestDie(
       const ASerial: string;
@@ -803,6 +805,15 @@ var
   Die: TDie;
 begin
   Assert.IsTrue(FTestDieID > 0, 'TestDieID must be set');
+  Die := FDieService.GetDieByID(FTestDieID);
+  if (Die.TotalRunMetres > 0) or SameText(Die.StatusCode, 'IN_USE') then
+  begin
+    Assert.WillRaise(procedure begin FDieService.DeleteDie(FTestDieID, True); end, EDieVixValidationException);
+    FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(FTestDieID));
+    FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(FTestDieID));
+    FTestDieID := 0;
+    Exit;
+  end;
   DeletedOK := FDieService.DeleteDie(FTestDieID, True);
   Assert.IsTrue(DeletedOK, 'DeleteDie must return True');
 
@@ -1615,6 +1626,7 @@ begin
     Form.Free;
   end;
 
+  CreateAndSaveTestDie('ZZTEST-PH3-REGISTER-REGRESSION', 96, 98, 40, 3, 1);
   // Test standard active search regression
   Filter := TDieSearchFilter.Default;
   Results := FDieService.SearchDies(Filter);
@@ -1888,10 +1900,11 @@ end;
 procedure TDieVixDieTests.FieldAuditDiff;
 var
   Die: TDie;
-  ID: Integer;
+  ID, BeforeCount: Integer;
   Q: TFDQuery;
 begin
   Die := TDie.CreateNew('ZZTEST-PH3-FIELDAUDIT', 96, 98, 40, 3, 1);
+  Die.StatusCode := 'AVAILABLE';
   ID := FDieService.SaveDie(Die);
   try
     Die := FDieRepo.GetByID(ID);
@@ -1908,17 +1921,38 @@ begin
       Q.Close;
       Q.Open('SELECT NEW_VALUE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME = ''DESCRIPTION''');
       Assert.AreEqual('New description', Q.Fields[0].AsString);
+      Q.Close;
+      Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME IS NOT NULL');
+      BeforeCount := Q.Fields[0].AsInteger;
       Die := FDieRepo.GetByID(ID);
       Assert.IsTrue(FDieRepo.Update(Die));
       Q.Close;
       Q.Open('SELECT COUNT(*) FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID) + ' AND FIELD_NAME IS NOT NULL');
-      Assert.AreEqual(2, Q.Fields[0].AsInteger, 'Unchanged fields produce no audit rows');
+      Assert.AreEqual(BeforeCount, Q.Fields[0].AsInteger, 'Unchanged fields produce no audit rows');
     finally
       Q.Free;
     end;
   finally
     FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
     FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(ID));
+  end;
+end;
+
+procedure TDieVixDieTests.RejectInactiveCylinderAndPitchMismatch;
+var
+  Die: TDie;
+  Cylinder: TCylinder;
+begin
+  Cylinder := FCylinderRepo.GetByTeeth(96);
+  try
+    FConn.ExecSQL('UPDATE CYLINDER_SIZE SET IS_ACTIVE = 0 WHERE TEETH = 96');
+    Die := TDie.CreateNew('ZZTEST-PH3-INACTIVE', 96, 98, 40, 3, 1);
+    Assert.WillRaise(procedure begin FDieService.SaveDie(Die); end, EDieVixValidationException);
+    FConn.ExecSQL('UPDATE CYLINDER_SIZE SET IS_ACTIVE = 1 WHERE TEETH = 96');
+    Die.PitchUm := Cylinder.PitchUm + 1;
+    Assert.WillRaise(procedure begin FDieService.SaveDie(Die); end, EDieVixValidationException);
+  finally
+    FConn.ExecSQL('UPDATE CYLINDER_SIZE SET IS_ACTIVE = ' + IntToStr(Ord(Cylinder.IsActive)) + ' WHERE TEETH = 96');
   end;
 end;
 

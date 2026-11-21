@@ -219,8 +219,8 @@ begin
   edtAcrossSize.Text := '50.000';
   edtAroundUps.Text := '1';
   edtAcrossUps.Text := '1';
-  edtAroundGap.Text := '3.000';
-  edtAcrossGap.Text := '3.000';
+  edtAroundGap.Text := FormatFloat('0.000', DEFAULT_MIN_GAP_MM);
+  edtAcrossGap.Text := FormatFloat('0.000', DEFAULT_MIN_GAP_MM);
   edtCornerRadius.Text := '2.000';
   cmbShape.ItemIndex := 0;
   edtTotalImpressions.Text := '0';
@@ -255,8 +255,8 @@ begin
   AcrossMm := StrToFloatDef(edtAcrossSize.Text, 0.0);
   AroundUps := StrToIntDef(edtAroundUps.Text, 1);
   AcrossUps := StrToIntDef(edtAcrossUps.Text, 1);
-  AroundGap := StrToFloatDef(edtAroundGap.Text, 3.0);
-  AcrossGap := StrToFloatDef(edtAcrossGap.Text, 3.0);
+  AroundGap := StrToFloatDef(edtAroundGap.Text, DEFAULT_MIN_GAP_MM);
+  AcrossGap := StrToFloatDef(edtAcrossGap.Text, DEFAULT_MIN_GAP_MM);
 
   if AroundUps < 1 then AroundUps := 1;
   if AcrossUps < 1 then AcrossUps := 1;
@@ -312,8 +312,8 @@ begin
   ADie.AcrossSizeMm := StrToFloatDef(edtAcrossSize.Text, 0.0);
   ADie.AroundUps := StrToIntDef(edtAroundUps.Text, 1);
   ADie.AcrossUps := StrToIntDef(edtAcrossUps.Text, 1);
-  ADie.AroundGapMm := StrToFloatDef(edtAroundGap.Text, 3.0);
-  ADie.AcrossGapMm := StrToFloatDef(edtAcrossGap.Text, 3.0);
+  ADie.AroundGapMm := StrToFloatDef(edtAroundGap.Text, DEFAULT_MIN_GAP_MM);
+  ADie.AcrossGapMm := StrToFloatDef(edtAcrossGap.Text, DEFAULT_MIN_GAP_MM);
   ADie.CornerRadiusMm := StrToFloatDef(edtCornerRadius.Text, 2.0);
   ADie.Shape := Trim(cmbShape.Text);
 

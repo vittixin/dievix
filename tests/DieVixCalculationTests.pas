@@ -49,6 +49,8 @@ type
     procedure TestAcrossWebFitCheck;
     [Test]
     procedure WebMinimumAndUnconfiguredLimit;
+    [Test]
+    procedure FlatbedMicrometreTolerance;
 
     [Test]
     procedure TestAcrossWebFitOverflow;
@@ -454,6 +456,16 @@ begin
   Fit := CheckAcrossFit(50, 1, 0, 0, 0);
   Assert.IsFalse(Fit.Fits);
   Assert.AreEqual(wfsNoLimitConfigured, Fit.Status);
+end;
+
+procedure TDieVixCalculationTests.FlatbedMicrometreTolerance;
+var
+  Rotated: Boolean;
+begin
+  Assert.IsTrue(MatchesFlatbedDimensions(50.050, 40, 50, 40, False, Rotated, 0.050));
+  Assert.IsFalse(MatchesFlatbedDimensions(50.051, 40, 50, 40, False, Rotated, 0.050));
+  Assert.IsTrue(CanFlatbedDieRotate(fcRollForm, 2, 2, 50.0001, 50.0002));
+  Assert.IsFalse(CanFlatbedDieRotate(fcRollForm, 2, 2, 50.001, 50));
 end;
 
 initialization

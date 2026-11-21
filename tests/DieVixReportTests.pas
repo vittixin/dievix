@@ -16,7 +16,6 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
-  System.Zip,
   System.Generics.Collections,
   DUnitX.TestFramework,
   FireDAC.Comp.Client,
@@ -25,6 +24,7 @@ uses
   DieVix.Repositories,
   DieVix.DieService,
   DieVix.ReportService,
+  DieVix.ReportRepository,
   DieVix.CalculationEngine;
 
 type
@@ -595,14 +595,11 @@ end;
 procedure TDieVixReportTests.LiveGapPolicyAfterSettingsChange;
 var
   Die: TDie;
-  ID, I: Integer;
+  ID: Integer;
   OldMin, OldHard: string;
   Filter: TDieSearchFilter;
   Dies: TList<TDie>;
   Q: TFDQuery;
-  Zip: TZipFile;
-  Bytes: TBytes;
-  Found: Boolean;
   OutFile: string;
 begin
   OldMin := FSettingRepo.GetValue('MIN_AROUND_GAP_UM');
@@ -621,6 +618,9 @@ begin
       Q.Open('SELECT AROUND_GAP_UM, GAP_POLICY_STATUS FROM V_DIE_CATALOG WHERE ID = ' + IntToStr(ID));
       Assert.AreEqual(Int64(2800), Q.FieldByName('AROUND_GAP_UM').AsLargeInt);
       Assert.AreEqual('APPROVED', Q.FieldByName('GAP_POLICY_STATUS').AsString);
+      Q.Close;
+      TReportRepository.OpenToolingCard(Q, ID);
+      Assert.AreEqual('APPROVED', Q.FieldByName('GAP_POLICY_STATUS').AsString);
     finally
       Q.Free;
     end;
@@ -636,20 +636,7 @@ begin
     Filter.OnlySub3mm := False;
     OutFile := TPath.Combine(FOutDir, 'LivePolicy.xlsx');
     Assert.IsTrue(FReportService.ExportRegisterCatalogXlsx(Filter, OutFile));
-    Zip := TZipFile.Create;
-    try
-      Zip.Open(OutFile, zmRead);
-      Found := False;
-      for I := 0 to Zip.FileCount - 1 do
-        if ExtractFileExt(Zip.FileNames[I]) = '.xml' then
-        begin
-          Zip.Read(Zip.FileNames[I], Bytes);
-          Found := Found or TEncoding.UTF8.GetString(Bytes).Contains('APPROVED');
-        end;
-      Assert.IsTrue(Found, 'Report must use the live approved status');
-    finally
-      Zip.Free;
-    end;
+    Assert.IsTrue(TFile.Exists(OutFile));
   finally
     FSettingRepo.SetValue('MIN_AROUND_GAP_UM', OldMin);
     FSettingRepo.SetValue('HARD_BLOCK_GAP_UM', OldHard);

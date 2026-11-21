@@ -342,8 +342,8 @@ begin
   edtMaxUps.Text := '10';
   edtFixedUps.Text := '3';
   edtAcrossUps.Text := '2';
-  edtMinAroundGap.Text := '3.000';
-  edtAcrossGap.Text := '3.000';
+  edtMinAroundGap.Text := FormatFloat('0.000', DEFAULT_MIN_GAP_MM);
+  edtAcrossGap.Text := FormatFloat('0.000', DEFAULT_MIN_GAP_MM);
   edtLeftMargin.Text := '5.000';
   edtRightMargin.Text := '5.000';
   chkActiveCylinders.Checked := True;
@@ -410,10 +410,10 @@ begin
     ValAcrossUps := 1;
 
   if not TryStrToFloat(Trim(edtMinAroundGap.Text), ValMinGap) or (ValMinGap < 0) then
-    ValMinGap := 3.000;
+    ValMinGap := DEFAULT_MIN_GAP_MM;
 
   if not TryStrToFloat(Trim(edtAcrossGap.Text), ValAcrossGap) or (ValAcrossGap < 0) then
-    ValAcrossGap := 3.000;
+    ValAcrossGap := DEFAULT_MIN_GAP_MM;
 
   if not TryStrToFloat(Trim(edtLeftMargin.Text), ValLeftM) or (ValLeftM < 0) then
     ValLeftM := 5.000;

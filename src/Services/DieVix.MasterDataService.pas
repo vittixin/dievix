@@ -343,7 +343,7 @@ end;
 
 function TMasterDataService.GetDefaultAcrossGapMm: Double;
 begin
-  Result := FSettingRepo.GetFloat('DEFAULT_ACROSS_GAP_MM', 3.0);
+  Result := FSettingRepo.GetFloat('DEFAULT_ACROSS_GAP_MM', DEFAULT_MIN_GAP_MM);
 end;
 
 function TMasterDataService.GetDefaultCornerRadiusMm: Double;

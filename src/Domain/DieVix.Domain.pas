@@ -667,7 +667,7 @@ begin
   Result.AcrossSizeMm := AAcrossMm;
   Result.AroundUps := AAroundUps;
   Result.AcrossUps := AAcrossUps;
-  Result.AcrossGapMm := 3.000;
+  Result.AcrossGapMm := DEFAULT_MIN_GAP_MM;
   Result.CornerRadiusMm := 2.000;
   Result.Shape := 'RECTANGLE';
   Result.CutType := 'ROTARY';
@@ -732,12 +732,12 @@ begin
   Result.AroundUps := AAroundUps;
   Result.AcrossUps := AAcrossUps;
   Result.TotalUps := AAroundUps * AAcrossUps;
-  Result.AroundGapMm := 3.000;
-  Result.AcrossGapMm := 3.000;
+  Result.AroundGapMm := DEFAULT_MIN_GAP_MM;
+  Result.AcrossGapMm := DEFAULT_MIN_GAP_MM;
   Result.CornerRadiusMm := 2.000;
   Result.Shape := 'RECTANGLE';
-  Result.TotalCutAroundMm := (AAroundUps * AAroundMm) + ((AAroundUps - 1) * 3.000);
-  Result.TotalCutAcrossMm := (AAcrossUps * AAcrossMm) + ((AAcrossUps - 1) * 3.000);
+  Result.TotalCutAroundMm := (AAroundUps * AAroundMm) + ((AAroundUps - 1) * DEFAULT_MIN_GAP_MM);
+  Result.TotalCutAcrossMm := (AAcrossUps * AAcrossMm) + ((AAcrossUps - 1) * DEFAULT_MIN_GAP_MM);
   Result.CanRotate := CanFlatbedDieRotate(ACategory, AAroundUps, AAcrossUps, AAroundMm, AAcrossMm);
   if Result.CanRotate then
     Result.RotationSupport := 'BI_DIRECTIONAL'
@@ -855,9 +855,9 @@ begin
   Result.MaxAroundUps := 8;
   Result.FixedAroundUps := 1;
   Result.AcrossUps := 1;
-  Result.MinAroundGapMm := 3.000;
+  Result.MinAroundGapMm := DEFAULT_MIN_GAP_MM;
   Result.HardBlockGapMm := 0.000;
-  Result.AcrossGapMm := 3.000;
+  Result.AcrossGapMm := DEFAULT_MIN_GAP_MM;
   Result.LeftMarginMm := 5.000;
   Result.RightMarginMm := 5.000;
   Result.Shape := 'RECTANGLE';

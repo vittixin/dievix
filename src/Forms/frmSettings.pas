@@ -97,7 +97,7 @@ var
 begin
   MinGapUm := MmToUm(StrToFloatDef(Trim(edtMinGapMm.Text), DEFAULT_MIN_GAP_MM));
   HardBlockUm := MmToUm(StrToFloatDef(Trim(edtHardBlockMm.Text), 0.0));
-  AcrossGap := StrToFloatDef(Trim(edtAcrossGapMm.Text), 3.0);
+  AcrossGap := StrToFloatDef(Trim(edtAcrossGapMm.Text), DEFAULT_MIN_GAP_MM);
   Radius := StrToFloatDef(Trim(edtCornerRadiusMm.Text), 2.0);
   Margin := StrToFloatDef(Trim(edtMarginMm.Text), 5.0);
   Pitch := StrToIntDef(Trim(edtPitchUm.Text), STANDARD_PITCH_UM);

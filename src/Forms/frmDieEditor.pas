@@ -327,7 +327,7 @@ begin
     edtAcrossSize.Text := '50.000';
     edtAroundUps.Text := '1';
     edtAcrossUps.Text := '1';
-    edtAcrossGap.Text := '3.000';
+    edtAcrossGap.Text := FormatFloat('0.000', DEFAULT_MIN_GAP_MM);
     edtCornerRadius.Text := '2.000';
     cmbShape.ItemIndex := 0;
     cmbCutType.ItemIndex := 0;
@@ -799,7 +799,7 @@ begin
   Die.AcrossSizeMm := StrToFloatDef(edtAcrossSize.Text, 0.0);
   Die.AroundUps := StrToIntDef(edtAroundUps.Text, 1);
   Die.AcrossUps := StrToIntDef(edtAcrossUps.Text, 1);
-  Die.AcrossGapMm := StrToFloatDef(edtAcrossGap.Text, 3.000);
+  Die.AcrossGapMm := StrToFloatDef(edtAcrossGap.Text, DEFAULT_MIN_GAP_MM);
   Die.CornerRadiusMm := StrToFloatDef(edtCornerRadius.Text, 2.000);
   Die.Shape := Trim(cmbShape.Text);
   Die.CutType := Trim(cmbCutType.Text);

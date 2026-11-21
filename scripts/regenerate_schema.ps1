@@ -48,6 +48,9 @@ foreach ($entry in $versionEntries) {
 }
 [void]$builder.AppendLine("")
 
+# This script creates a NEW schema; upgrades preserve explicit installation settings.
+[void]$builder.AppendLine("UPDATE APP_SETTING SET SETTING_VALUE = '2400' WHERE SETTING_KEY = 'HARD_BLOCK_GAP_UM';")
+
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText($target, $builder.ToString(), $utf8NoBom)
 Write-Host "[SUCCESS] Consolidated schema regenerated at $target"

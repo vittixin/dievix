@@ -83,6 +83,7 @@ begin
       Exit;
     end;
 
+    TDUnitX.CheckCommandLine;
     Runner := TDUnitX.CreateRunner;
     Runner.UseRTTI := True;
 
