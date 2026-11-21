@@ -27,6 +27,7 @@ uses
   frmDieEditor in '..\src\Forms\frmDieEditor.pas' {frmDieEditor},
   frmDieRegister in '..\src\Forms\frmDieRegister.pas' {frmDieRegister},
   frmKeylineCalculator in '..\src\Forms\frmKeylineCalculator.pas' {frmKeylineCalculator},
+  DieVixHardeningTests in 'DieVixHardeningTests.pas',
   DieVixCalculationTests in 'DieVixCalculationTests.pas',
   DieVixDatabaseTests in 'DieVixDatabaseTests.pas',
   DieVixDieTests in 'DieVixDieTests.pas',

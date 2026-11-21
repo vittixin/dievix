@@ -42,6 +42,7 @@ DieVix/
 │   ├── V012__live_gap_policy.sql
 │   ├── V013__hard_block_default.sql
 │   ├── V014__enforce_cylinder_pitch.sql
+│   └── V015__catalog_gap_snapshot.sql
 ├── reports/
 │   ├── die_tooling_card.vrt             # Job Bag Card template with Barcode/QR, geometry, substrate
 │   ├── die_register_catalog.vrt         # Tooling inventory register catalog report template
@@ -111,7 +112,7 @@ DieVix uses Firebird 5.0 (`DIEVIX.FDB`) with `UTF8` character set and `NUMERIC(9
    SQL> QUIT;
    ```
 2. Configure `DieVix.ini` (see below) pointing to `C:/DieVix/data/DIEVIX.FDB`.
-3. Launch `DieVix.exe`. The application's built-in migration runner will automatically apply all migrations (`V001` through `V014`) in version order, with recovery markers for released scripts that commit internally, and track applied versions in `SCHEMA_VERSION`.
+3. Launch `DieVix.exe`. The application's built-in migration runner will automatically apply all migrations (`V001` through `V015`) in version order, with recovery markers for released scripts that commit internally, and track applied versions in `SCHEMA_VERSION`.
 
 #### Alternative: Manual Migration via `isql`
 To apply migrations manually:
@@ -131,6 +132,7 @@ SQL> IN migrations/V011__die_gap_status_and_precision.sql;
 SQL> IN migrations/V012__live_gap_policy.sql;
 SQL> IN migrations/V013__hard_block_default.sql;
 SQL> IN migrations/V014__enforce_cylinder_pitch.sql;
+SQL> IN migrations/V015__catalog_gap_snapshot.sql;
 SQL> QUIT;
 ```
 
@@ -184,7 +186,7 @@ build_and_run_tests.bat
 > [!IMPORTANT]
 > **Test Safety Guard:** The test runner startup guard verifies that the database path in `DieVixTests.ini` contains `disposable` or `test` (case-insensitive) and is distinct from the production database specified in `DieVix.ini`. If either condition is not met, execution halts immediately with a non-zero exit code to guarantee real data is never touched.
 
-Compiles and executes all **192 DUnitX tests** covering calculation math, integer micrometre precision, commercial rounding, database repositories, migration runner atomicity, die tooling lifecycle, duplicate detection, optimistic locking, gap validation, VittixReport reporting architecture (Job Bag Cards, master register catalogs, and machine fleet matrix with native vector PDF & Excel XLSX exports), and full database & report backup/restore services (Firebird .fbk gbak streams, online physical snapshots, ZIP report replication, corruption guards, and bundle manifests).
+Compiles and executes all **200 DUnitX tests** covering calculation math, integer micrometre precision, commercial rounding, database repositories, migration runner atomicity, die tooling lifecycle, duplicate detection, optimistic locking, gap validation, VittixReport reporting architecture (Job Bag Cards, master register catalogs, and machine fleet matrix with native vector PDF & Excel XLSX exports), and full database & report backup/restore services (Firebird .fbk gbak streams, online physical snapshots, ZIP report replication, corruption guards, and bundle manifests).
 
 ### Regenerate Consolidated Schema
 To regenerate `src/Database/DieVix_Schema_Firebird5.sql` after adding or updating migrations in `migrations/`:

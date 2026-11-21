@@ -814,6 +814,25 @@ begin
   end;
 end;
 
+function MigrationChecksumMatches(const APath, AStored: string): Boolean;
+var
+  Content: string;
+  function HashContent(const AContent: string): string;
+  var Stream: TBytesStream;
+  begin
+    Stream := TBytesStream.Create(TEncoding.UTF8.GetBytes(AContent));
+    try Result := THashSHA2.GetHashString(Stream); finally Stream.Free; end;
+  end;
+begin
+  Result := SameText(AStored, ComputeMigrationFileChecksum(APath));
+  if Result then Exit;
+  // Decode bytes rather than ReadAllText so an existing BOM is preserved in hashing.
+  Content := TEncoding.UTF8.GetString(TFile.ReadAllBytes(APath));
+  Content := Content.Replace(#13#10, #10);
+  Result := SameText(AStored, HashContent(Content)) or
+    SameText(AStored, HashContent(Content.Replace(#10, #13#10)));
+end;
+
 function TryParseMigrationFileName(const AFileName: string; out AVersion: Integer): Boolean;
 var
   SepPos: Integer;
@@ -985,7 +1004,7 @@ begin
 
               if StoredChecksum <> '' then
               begin
-                if not SameText(StoredChecksum, Item.Checksum) then
+                if not MigrationChecksumMatches(Item.FullPath, StoredChecksum) then
                 begin
                   ALog := ALog + Format('CHECKSUM MISMATCH for applied migration %s (Version %d). Expected: %s, Found on disk: %s. Refusing to run.',
                     [Item.FileName, Item.Version, StoredChecksum, Item.Checksum]) + sLineBreak;

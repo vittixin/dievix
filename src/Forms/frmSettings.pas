@@ -50,6 +50,7 @@ type
   private
     FService: TMasterDataService;
     procedure LoadSettings;
+    procedure DismissGapNotice(Sender: TObject);
   public
     property Service: TMasterDataService read FService write FService;
   end;
@@ -68,11 +69,21 @@ begin
   LoadSettings;
 end;
 
+procedure TfrmSettings.DismissGapNotice(Sender: TObject);
+begin
+  FService.DismissDisabledGapNotice;
+  ClientHeight := ClientHeight - TControl(Sender).Parent.Height;
+  TControl(Sender).Parent.Free;
+end;
+
 procedure TfrmSettings.LoadSettings;
 var
   MinGapUm, HardBlockUm: Int64;
   AcrossGap, Radius, Margin: Double;
   Pitch: Integer;
+  Notice: TPanel;
+  NoticeText: TLabel;
+  Dismiss: TButton;
 begin
   MinGapUm := FService.GetMinAroundGapUm;
   HardBlockUm := FService.GetHardBlockGapUm;
@@ -87,6 +98,27 @@ begin
   edtCornerRadiusMm.Text := FormatFloat('0.000', Radius);
   edtMarginMm.Text := FormatFloat('0.000', Margin);
   edtPitchUm.Text := IntToStr(Pitch);
+  if FService.ShouldShowDisabledGapNotice then
+  begin
+    Notice := TPanel.Create(Self);
+    Notice.Name := 'GapPolicyNotice';
+    Notice.Parent := Self;
+    Notice.Align := alTop;
+    Notice.Height := 72;
+    ClientHeight := ClientHeight + Notice.Height;
+    NoticeText := TLabel.Create(Notice);
+    NoticeText.Parent := Notice;
+    NoticeText.SetBounds(8, 6, ClientWidth - 120, 60);
+    NoticeText.WordWrap := True;
+    NoticeText.Caption := Format('Hard-block protection is disabled in this installation. You can set the hard-block gap to %s mm in Settings. Your current value has been preserved.',
+      [FormatFloat('0.000', UmToMm(DEFAULT_HARD_BLOCK_GAP_UM))]);
+    Dismiss := TButton.Create(Notice);
+    Dismiss.Parent := Notice;
+    Dismiss.Caption := 'Dismiss';
+    Dismiss.SetBounds(ClientWidth - 104, 20, 88, 28);
+    Dismiss.OnClick := DismissGapNotice;
+  end;
+
 end;
 
 procedure TfrmSettings.btnSaveClick(Sender: TObject);

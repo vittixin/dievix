@@ -55,5 +55,6 @@ persisted APP_SETTING.MIGRATION_PENDING marker. A failure or interrupted process
 blocks replay. Restore the pre-migration backup, or have an administrator reconcile
 the schema and data before clearing the marker. Never clear it merely to retry.
 New migrations should contain one transactional DDL batch; split metadata-dependent
-DML into a following migration. Migration checksums remain byte-for-byte SHA-256;
+DML into a following migration. New migration checksums remain byte-for-byte SHA-256. Validation also accepts
+LF/CRLF-equivalent historical content without rewriting stored checksums.
 SQL checkouts use CRLF. Do not rewrite released files or stored checksums.

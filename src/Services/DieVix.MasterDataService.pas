@@ -76,6 +76,8 @@ type
     { Settings operations }
     function GetMinAroundGapUm: Int64;
     function GetHardBlockGapUm: Int64;
+    function ShouldShowDisabledGapNotice: Boolean;
+    procedure DismissDisabledGapNotice;
     function GetDefaultAcrossGapMm: Double;
     function GetDefaultCornerRadiusMm: Double;
     function SaveSettings(
@@ -339,6 +341,17 @@ end;
 function TMasterDataService.GetHardBlockGapUm: Int64;
 begin
   Result := FSettingRepo.GetInt('HARD_BLOCK_GAP_UM', DEFAULT_HARD_BLOCK_GAP_UM);
+end;
+
+function TMasterDataService.ShouldShowDisabledGapNotice: Boolean;
+begin
+  Result := (GetHardBlockGapUm = 0) and
+    (FSettingRepo.GetValue('DISABLED_GAP_NOTICE_DISMISSED', '0') <> '1');
+end;
+
+procedure TMasterDataService.DismissDisabledGapNotice;
+begin
+  FSettingRepo.SetValue('DISABLED_GAP_NOTICE_DISMISSED', '1', 'Disabled hard-block notice acknowledged');
 end;
 
 function TMasterDataService.GetDefaultAcrossGapMm: Double;
