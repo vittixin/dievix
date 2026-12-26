@@ -40,7 +40,6 @@ type
     FReportsPath: string;
     function GetConnection: TFDConnection;
     function CreateQuery: TFDQuery;
-    function ResolveTemplate(const AReportFileName: string): string;
     function GetEmbeddedTemplate(const AReportFileName: string): string;
     function ExecuteReport(
       const AReportFileName: string;
@@ -52,6 +51,10 @@ type
     ): Boolean;
   public
     constructor Create(AConnection: TFDConnection = nil; const AReportsPath: string = '');
+
+    { Report template body for a report file name, including embedded fallback.
+      Returns an empty string when the template is unknown or missing. }
+    function ResolveTemplate(const AReportFileName: string): string;
 
     { Custom base directory where .vrt template files reside }
     property ReportsPath: string read FReportsPath write FReportsPath;
@@ -323,7 +326,7 @@ begin
       ']}';
   end
   else
-    Result := '{}';
+    Result := '';
 end;
 
 function TDieVixReportService.ResolveTemplate(const AReportFileName: string): string;

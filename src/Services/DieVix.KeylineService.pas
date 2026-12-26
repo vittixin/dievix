@@ -231,15 +231,8 @@ var
   Pitch: Integer;
   Cyl: TCylinder;
   CylTeeth: Integer;
-  RepeatUm, RequiredCutUm, RemainingUm: Int64;
-  GapUm: Int64;
-  RemainderUm: Integer;
+  GapRes: TGapResult;
   GapMm, WastePct: Double;
-  GapStatus: TGapStatus;
-  ReqOverride: Boolean;
-  Category: TKeylineRecommendationCategory;
-  MachStatus: TMachineFitStatus;
-  MachText, ReasonText: string;
   IsMachAssigned: Boolean;
   WebFits: Boolean;
   MatchingDieCount: Integer;
@@ -344,14 +337,12 @@ begin
             BelowMinCandidateFound := False;
             FillChar(BelowMinRec, SizeOf(BelowMinRec), 0);
 
-            RequiredCutUm := Int64(Ups) * LabelAroundUm;
-
             for I := 0 to CylList.Count - 1 do
             begin
               Cyl := CylList[I];
               CylTeeth := Cyl.Teeth;
-              RepeatUm := TeethToRepeatUm(CylTeeth, Pitch);
-              RemainingUm := RepeatUm - RequiredCutUm;
+              GapRes := CalculateAroundGap(CylTeeth, LabelAroundUm, Ups,
+                MinGapUm, HardBlockGapUm, Pitch);
 
               // Check existing dies for this teeth count
               MatchingDieCount := 0;
@@ -383,99 +374,58 @@ begin
               end;
               Rec.ExistingDieCount := MatchingDieCount;
 
-              // Physical geometry checks
-              if RemainingUm < 0 then
-              begin
-                // Required cut exceeds cylinder circumference -> Mechanically impossible
-                Rec.AroundGapUm := 0;
-                Rec.AroundGapMm := 0.0;
-                Rec.RemainderUm := 0;
-                Rec.CircumferentialGapPercent := 0.0;
-                Rec.GapStatus := gsMechanicallyRejected;
-                Rec.RequiresOverrideReason := False;
-                Rec.Category := krcMechanicallyRejected;
-                Rec.CategoryText := 'Mechanically Rejected';
-                Rec.IsEligible := False;
-                Rec.RecommendationReason := Format('Cut (%0.1f mm) exceeds cylinder repeat (%0.1f mm)', [
-                  UmToMm(RequiredCutUm), Rec.RepeatMm
-                ]);
-              end
-              else
-              begin
-                // Viable circumference
-                GapUm := RemainingUm div Ups;
-                RemainderUm := RemainingUm mod Ups;
-                GapMm := RemainingUm / (Ups * 1000.0);
-                if RepeatUm > 0 then
-                  WastePct := (RemainingUm / RepeatUm) * 100.0
-                else
-                  WastePct := 0.0;
+              // Geometry and gap policy come from the same engine used when saving dies.
+              Rec.AroundGapUm := GapRes.AroundGapUm;
+              Rec.AroundGapMm := GapRes.AroundGapMm;
+              Rec.RemainderUm := GapRes.RemainderUm;
+              Rec.CircumferentialGapPercent := GapRes.WastePercent;
+              Rec.GapStatus := GapRes.Status;
+              Rec.RequiresOverrideReason := GapRes.RequiresOverrideReason;
+              Rec.IsEligible := GapRes.Status <> gsMechanicallyRejected;
+              GapMm := GapRes.AroundGapMm;
+              WastePct := GapRes.WastePercent;
 
-                Rec.AroundGapUm := GapUm;
-                Rec.AroundGapMm := GapMm;
-                Rec.RemainderUm := RemainderUm;
-                Rec.CircumferentialGapPercent := WastePct;
-
-                // Gap evaluation
-                if (HardBlockGapUm > 0) and (RemainingUm < Int64(Ups) * HardBlockGapUm) then
-                begin
-                  Rec.GapStatus := gsMechanicallyRejected;
-                  Rec.RequiresOverrideReason := False;
-                  Rec.Category := krcMechanicallyRejected;
-                  Rec.CategoryText := 'Hard Blocked Gap';
-                  Rec.IsEligible := False;
-                  Rec.RecommendationReason := Format('Gap (%0.3f mm) below hard mechanical limit (%0.3f mm)', [
-                    GapMm, UmToMm(HardBlockGapUm)
-                  ]);
-                end
-                else if RemainingUm >= (Int64(Ups) * MinGapUm) then
-                begin
-                  // Legal preferred gap
-                  Rec.GapStatus := gsOptimal;
-                  Rec.RequiresOverrideReason := False;
-                  Rec.IsEligible := True;
-
-                  if not SmallestLegalFound then
+              case GapRes.Status of
+                gsMechanicallyRejected:
                   begin
-                    Rec.Category := krcPreferred;
-                    Rec.CategoryText := 'Preferred (Best Legal Repeat)';
-                    Rec.RecommendationReason := Format('Tightest legal around gap (%0.3f mm) for %d ups (%0.1f%% gap pool)', [
-                      GapMm, Ups, WastePct
-                    ]);
-                    SmallestLegalFound := True;
-                  end
-                  else if not NextLargerFound then
-                  begin
-                    Rec.Category := krcValidAlternative;
-                    Rec.CategoryText := 'Valid Alternative (Next Larger)';
-                    Rec.RecommendationReason := Format('Next larger cylinder (%dT, gap %0.3f mm)', [
-                      CylTeeth, GapMm
-                    ]);
-                    NextLargerFound := True;
-                  end
-                  else
-                  begin
-                    Rec.Category := krcValidAlternative;
-                    Rec.CategoryText := 'Valid Alternative';
-                    Rec.RecommendationReason := Format('Larger cylinder with legal gap (%0.3f mm)', [GapMm]);
+                    Rec.Category := krcMechanicallyRejected;
+                    Rec.CategoryText := 'Mechanically Rejected';
+                    Rec.RecommendationReason := GapRes.StatusMessage;
                   end;
-                end
-                else
-                begin
-                  // Sub-standard gap (e.g. 2.4 - 2.999mm)
-                  Rec.GapStatus := gsSubStandardWarning;
-                  Rec.RequiresOverrideReason := True;
-                  Rec.IsEligible := True;
-                  Rec.Category := krcSubStandardWarning;
-                  Rec.CategoryText := 'Sub-Standard Warning (< 3mm)';
-                  Rec.RecommendationReason := Format('Gap (%0.3f mm) below %0.3f mm minimum (requires override reason)', [
-                    GapMm, UmToMm(MinGapUm)
-                  ]);
-
-                  // Track largest cylinder below minimum gap
-                  BelowMinCandidateFound := True;
-                  BelowMinRec := Rec;
-                end;
+                gsOptimal, gsStandardApproved:
+                  begin
+                    Rec.GapStatus := gsOptimal;
+                    if not SmallestLegalFound then
+                    begin
+                      Rec.Category := krcPreferred;
+                      Rec.CategoryText := 'Preferred (Best Legal Repeat)';
+                      Rec.RecommendationReason := Format('Tightest legal around gap (%0.3f mm) for %d ups (%0.1f%% gap pool)', [
+                        GapMm, Ups, WastePct
+                      ]);
+                      SmallestLegalFound := True;
+                    end
+                    else if not NextLargerFound then
+                    begin
+                      Rec.Category := krcValidAlternative;
+                      Rec.CategoryText := 'Valid Alternative (Next Larger)';
+                      Rec.RecommendationReason := Format('Next larger cylinder (%dT, gap %0.3f mm)', [CylTeeth, GapMm]);
+                      NextLargerFound := True;
+                    end
+                    else
+                    begin
+                      Rec.Category := krcValidAlternative;
+                      Rec.CategoryText := 'Valid Alternative';
+                      Rec.RecommendationReason := Format('Larger cylinder with legal gap (%0.3f mm)', [GapMm]);
+                    end;
+                  end;
+                gsSubStandardWarning:
+                  begin
+                    Rec.Category := krcSubStandardWarning;
+                    Rec.CategoryText := 'Sub-Standard Warning';
+                    Rec.RecommendationReason := GapRes.StatusMessage;
+                    BelowMinCandidateFound := True;
+                    BelowMinRec := Rec;
+                  end;
               end;
 
               // Machine compatibility classification

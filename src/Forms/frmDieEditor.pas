@@ -13,7 +13,8 @@ uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls,
   Vcl.ComCtrls, Vcl.Grids, System.Generics.Collections, System.UITypes,
-  DieVix.Domain, DieVix.DieService, DieVix.CalculationEngine, DieVix.ReportService;
+  DieVix.Domain, DieVix.DieService, DieVix.CalculationEngine, DieVix.ReportService,
+  DieVix.VittixGridAdapter;
 
 type
   TfrmDieEditor = class(TForm)
@@ -123,6 +124,7 @@ type
     procedure btnGenerateSerialClick(Sender: TObject);
   private
     FDieService: TDieService;
+    FOwnsDieService: Boolean;
     FDieID: Integer;
     FVersion: Integer;
     FIsDirty: Boolean;
@@ -130,6 +132,9 @@ type
     FLoading: Boolean;
     FCustomerIDs: TList<Integer>;
     FMediaIDs: TList<Integer>;
+    FAuditGridAdapter: TVittixGridAdapter;
+    FSimilarGridAdapter: TVittixGridAdapter;
+    procedure SetDieService(const Value: TDieService);
     procedure SetDieID(const Value: Integer);
     procedure SetReadOnlyMode(const Value: Boolean);
     procedure LoadLookups;
@@ -138,9 +143,10 @@ type
     procedure CalculateLive;
     procedure RefreshAuditGrid;
     procedure InitGrids;
+    function TryParseIsoDate(const AText: string; out ADate: TDateTime): Boolean;
   public
     procedure PopulateDraft(const ADie: TDie);
-    property DieService: TDieService read FDieService write FDieService;
+    property DieService: TDieService read FDieService write SetDieService;
     property DieID: Integer read FDieID write SetDieID;
     property ReadOnlyMode: Boolean read FReadOnly write SetReadOnlyMode;
   end;
@@ -162,11 +168,17 @@ begin
   FReadOnly := False;
   FLoading := False;
   FVersion := 1;
+  FOwnsDieService := False;
 
   if not Assigned(FDieService) then
+  begin
     FDieService := TDieService.Create;
+    FOwnsDieService := True;
+  end;
 
   InitGrids;
+  FAuditGridAdapter := TVittixGridAdapter.CreateForGrid(gridAudit);
+  FSimilarGridAdapter := TVittixGridAdapter.CreateForGrid(gridSimilar);
   LoadLookups;
   ClearForm;
   CalculateLive;
@@ -176,6 +188,28 @@ procedure TfrmDieEditor.FormDestroy(Sender: TObject);
 begin
   FCustomerIDs.Free;
   FMediaIDs.Free;
+  if FOwnsDieService then
+    FreeAndNil(FDieService);
+end;
+
+procedure TfrmDieEditor.SetDieService(const Value: TDieService);
+begin
+  if FDieService = Value then
+    Exit;
+  if FOwnsDieService then
+    FreeAndNil(FDieService);
+  FDieService := Value;
+  FOwnsDieService := False;
+end;
+
+function TfrmDieEditor.TryParseIsoDate(const AText: string; out ADate: TDateTime): Boolean;
+var
+  Fmt: TFormatSettings;
+begin
+  Fmt := TFormatSettings.Create;
+  Fmt.ShortDateFormat := 'yyyy-mm-dd';
+  Fmt.DateSeparator := '-';
+  Result := TryStrToDate(Trim(AText), ADate, Fmt);
 end;
 
 procedure TfrmDieEditor.InitGrids;
@@ -279,7 +313,12 @@ begin
     Cyls.Free;
   end;
   if cmbTeeth.Items.Count > 0 then
-    cmbTeeth.ItemIndex := 8; // Default 96T
+  begin
+    if cmbTeeth.Items.IndexOf('96') >= 0 then
+      cmbTeeth.ItemIndex := cmbTeeth.Items.IndexOf('96')
+    else
+      cmbTeeth.ItemIndex := 0;
+  end;
 
   // Statuses
   cmbStatus.Clear;
@@ -583,7 +622,10 @@ begin
   gridAudit.Rows[1].Clear;
 
   if FDieID = 0 then
+  begin
+    FAuditGridAdapter.SyncFromLegacy;
     Exit;
+  end;
 
   LogList := FDieService.GetDieAuditHistory(FDieID);
   try
@@ -607,6 +649,7 @@ begin
   finally
     LogList.Free;
   end;
+  FAuditGridAdapter.SyncFromLegacy;
 end;
 
 procedure TfrmDieEditor.ControlChange(Sender: TObject);
@@ -720,6 +763,7 @@ begin
     if Matches.Count = 0 then
     begin
       lblSimilarInfo.Caption := Format('No similar dies found on %dT within 1.0 mm tolerance. Clean tooling canvas!', [Teeth]);
+      FSimilarGridAdapter.SyncFromLegacy;
       Exit;
     end;
 
@@ -742,6 +786,7 @@ begin
       gridSimilar.Cells[6, I + 1] := Matches[I].Die.StatusCode;
       gridSimilar.Cells[7, I + 1] := Matches[I].MatchDescription;
     end;
+    FSimilarGridAdapter.SyncFromLegacy;
   finally
     Matches.Free;
   end;
@@ -769,12 +814,13 @@ procedure TfrmDieEditor.btnSaveClick(Sender: TObject);
 var
   Die: TDie;
   SavedID: Integer;
+  Dt: TDateTime;
 begin
   if FReadOnly then
     Exit;
 
   // Populate Die Record
-  FillChar(Die, SizeOf(Die), 0);
+  Die := Default(TDie);
   Die.ID := FDieID;
   Die.Version := FVersion;
   Die.SerialNo := Trim(edtSerial.Text);
@@ -815,10 +861,32 @@ begin
   Die.TotalRunMetres := StrToIntDef(edtTotalRun.Text, 0);
 
   if Trim(edtPurchaseDate.Text) <> '' then
-    Die.PurchaseDate := StrToDateDef(Trim(edtPurchaseDate.Text), 0);
+  begin
+    if not TryParseIsoDate(edtPurchaseDate.Text, Dt) then
+    begin
+      pageDie.ActivePage := tabInventory;
+      if Showing and edtPurchaseDate.CanFocus then
+        edtPurchaseDate.SetFocus;
+      MessageDlg('Invalid Purchase Date "' + Trim(edtPurchaseDate.Text) +
+        '". Please use the YYYY-MM-DD format.', mtWarning, [mbOK], 0);
+      Exit;
+    end;
+    Die.PurchaseDate := Dt;
+  end;
 
   if Trim(edtReceivedDate.Text) <> '' then
-    Die.ReceivedDate := StrToDateDef(Trim(edtReceivedDate.Text), 0);
+  begin
+    if not TryParseIsoDate(edtReceivedDate.Text, Dt) then
+    begin
+      pageDie.ActivePage := tabInventory;
+      if Showing and edtReceivedDate.CanFocus then
+        edtReceivedDate.SetFocus;
+      MessageDlg('Invalid Received Date "' + Trim(edtReceivedDate.Text) +
+        '". Please use the YYYY-MM-DD format.', mtWarning, [mbOK], 0);
+      Exit;
+    end;
+    Die.ReceivedDate := Dt;
+  end;
 
   Die.Notes := Trim(edtNotes.Text);
 

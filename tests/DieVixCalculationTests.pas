@@ -75,6 +75,10 @@ type
 
     [Test]
     procedure TestMmToUmEpsilonNecessity;
+    [Test]
+    procedure DefaultGapPolicyMatchesAcrossEntryPoints;
+    [Test]
+    procedure HardBlockTakesPriorityOverMinimum;
   end;
 
 implementation
@@ -466,6 +470,45 @@ begin
   Assert.IsFalse(MatchesFlatbedDimensions(50.051, 40, 50, 40, False, Rotated, 0.050));
   Assert.IsTrue(CanFlatbedDieRotate(fcRollForm, 2, 2, 50.0001, 50.0002));
   Assert.IsFalse(CanFlatbedDieRotate(fcRollForm, 2, 2, 50.001, 50));
+end;
+
+procedure TDieVixCalculationTests.DefaultGapPolicyMatchesAcrossEntryPoints;
+var
+  GapUm, GapMm: TGapResult;
+  Optimal: TRecommendationResult;
+  Scan: TArray<TRecommendationResult>;
+begin
+  // 96T, 3 x 99.5 mm leaves a 2.1 mm gap, below the default hard limit.
+  GapUm := CalculateAroundGap(96, 99500, 3);
+  GapMm := CalculateAroundGapFromMm(96, 99.5, 3);
+  Assert.AreEqual(gsMechanicallyRejected, GapUm.Status);
+  Assert.AreEqual(GapUm.Status, GapMm.Status);
+  Assert.AreEqual(GapUm.AroundGapUm, GapMm.AroundGapUm);
+  Optimal := FindOptimalCylinderForUps(99.5, 3, TArray<Integer>.Create(96));
+  Assert.AreEqual(GapUm.Status, Optimal.Status);
+  Scan := RecommendCylinders(99.5, 3, TArray<Integer>.Create(96));
+  Assert.AreEqual<Integer>(3, Length(Scan));
+  Assert.AreEqual(GapUm.Status, Scan[2].Status);
+
+  // An explicit zero must still disable the hard block on every entry point.
+  GapUm := CalculateAroundGap(96, 99500, 3, DEFAULT_MIN_GAP_UM, 0);
+  GapMm := CalculateAroundGapFromMm(96, 99.5, 3, DEFAULT_MIN_GAP_MM, 0);
+  Assert.AreEqual(gsSubStandardWarning, GapUm.Status);
+  Assert.AreEqual(GapUm.Status, GapMm.Status);
+  Optimal := FindOptimalCylinderForUps(99.5, 3, TArray<Integer>.Create(96), DEFAULT_MIN_GAP_MM, 0);
+  Assert.AreEqual(GapUm.Status, Optimal.Status);
+  Scan := RecommendCylinders(99.5, 3, TArray<Integer>.Create(96), DEFAULT_MIN_GAP_MM, 0);
+  Assert.AreEqual(GapUm.Status, Scan[2].Status);
+end;
+
+procedure TDieVixCalculationTests.HardBlockTakesPriorityOverMinimum;
+var
+  Gap: TGapResult;
+begin
+  // Externally edited settings must never let the recommended minimum bypass a hard limit.
+  Gap := CalculateAroundGap(96, 100000, 3, 1000, 2400);
+  Assert.AreEqual(gsMechanicallyRejected, Gap.Status);
+  Assert.IsFalse(Gap.RequiresOverrideReason);
 end;
 
 initialization

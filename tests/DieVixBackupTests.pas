@@ -75,6 +75,7 @@ type
     procedure RestoreRejectsMissingChecksumsAndConnectedDatabase;
     [Test] procedure ReportHashAndLegacyBundleVerification;
     [Test] procedure PreRestoreBackupContainsPreviousDatabase;
+    [Test] procedure RestoreFullSystemRejectsZipSlip;
   end;
 
 implementation
@@ -528,10 +529,10 @@ begin
     B := FBackupService.BackupDatabase(Source); Assert.IsTrue(B.Success,B.ErrorMessage);
     R := FBackupService.RestoreDatabase(Source,Target);
     Assert.IsFalse(R.Success); Assert.IsTrue(R.ErrorMessage.Contains('overwrite is disabled'),R.ErrorMessage);
-    Assert.AreEqual(0,Length(TDirectory.GetFiles(FTestWorkDir,'*.pre_restore_*.fbk')));
+    Assert.AreEqual(0,Integer(Length(TDirectory.GetFiles(FTestWorkDir,'*.pre_restore_*.fbk'))));
     R := FBackupService.RestoreDatabase(Source,Target,8192,True);
     Assert.IsTrue(R.Success,R.ErrorMessage);
-    Copies := TDirectory.GetFiles(FTestWorkDir,'*.pre_restore_*.fbk'); Assert.AreEqual(1,Length(Copies));
+    Copies := TDirectory.GetFiles(FTestWorkDir,'*.pre_restore_*.fbk'); Assert.AreEqual(1,Integer(Length(Copies)));
     Assert.IsTrue(string.Join(#10,R.LogMessages).IndexOf('Created pre-restore backup:') <
       string.Join(#10,R.LogMessages).IndexOf('initiating database restore'));
     R := FBackupService.RestoreDatabase(Copies[0],Recovery);
@@ -542,6 +543,39 @@ begin
       Q.Connection := M.GetConnection; Q.Open('SELECT ID FROM ZZTEST_RESTORE_SENTINEL'); Assert.AreEqual(42,Q.Fields[0].AsInteger);
     finally Q.Free; end;
   finally M.Free; end;
+end;
+
+procedure TDieVixBackupTests.RestoreFullSystemRejectsZipSlip;
+var
+  Bundle, OutDir, Escaped: string;
+  Zip: TZipFile;
+  R: TRestoreResult;
+  Payload: TBytes;
+begin
+  Bundle := TPath.Combine(FTestWorkDir, 'zipslip_bundle.zip');
+  OutDir := TPath.Combine(FTestWorkDir, 'zipslip_restore');
+  Escaped := TPath.Combine(TPath.GetTempPath, 'evil.vrt');
+  if FileExists(Bundle) then
+    TFile.Delete(Bundle);
+  if FileExists(Escaped) then
+    TFile.Delete(Escaped);
+
+  Payload := TEncoding.UTF8.GetBytes('{"Version":2,"Title":"Evil","Objects":[]}');
+  Zip := TZipFile.Create;
+  try
+    Zip.Open(Bundle, zmWrite);
+    Zip.Add(Payload, '..\evil.vrt');
+    Zip.Close;
+  finally
+    Zip.Free;
+  end;
+
+  R := FBackupService.RestoreFullSystem(Bundle, '', OutDir, True, True);
+
+  Assert.IsFalse(R.Success, 'RestoreFullSystem must reject archives containing Zip Slip entries');
+  Assert.IsTrue(Pos('Unsafe archive entry', R.ErrorMessage) > 0,
+    'Rejection must report the unsafe archive entry: ' + R.ErrorMessage);
+  Assert.IsFalse(FileExists(Escaped), 'Zip Slip entry must not be extracted outside the temporary directory');
 end;
 
 initialization

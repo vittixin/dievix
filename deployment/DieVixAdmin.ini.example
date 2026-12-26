@@ -1,0 +1,15 @@
+[Database]
+Mode=Server
+Server=localhost
+Port=3050
+Database=DIEVIX
+UserName=SYSDBA
+Password=
+RoleName=
+VendorLib=C:\DieVix\Firebird\fbclient.dll
+CharacterSet=UTF8
+Timeout=30
+
+[Administration]
+ServerBackupDirectory=C:\DieVix\Backups
+LocalDatabasePath=C:\DieVix\Data\DIEVIX.FDB

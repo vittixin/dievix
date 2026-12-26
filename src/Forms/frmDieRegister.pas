@@ -11,9 +11,11 @@ interface
 
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
+  System.Win.ComObj,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.Grids,
   Vcl.ExtCtrls, System.Generics.Collections, System.UITypes,
-  DieVix.Domain, DieVix.CalculationEngine, DieVix.DieService, DieVix.ReportService, frmDieEditor;
+  DieVix.Domain, DieVix.CalculationEngine, DieVix.DieService, DieVix.ReportService,
+  DieVix.ConnectionManager, frmDieEditor, DieVix.VittixGridAdapter;
 
 type
   TfrmDieRegister = class(TForm)
@@ -65,6 +67,8 @@ type
     btnPrintCard: TButton;
     btnPrintCatalog: TButton;
     btnExportXlsx: TButton;
+    btnImportCsv: TButton;
+    btnCsvTemplate: TButton;
     btnFleetMatrix: TButton;
     gridDies: TStringGrid;
     pnlStatus: TPanel;
@@ -73,6 +77,7 @@ type
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FilterChange(Sender: TObject);
+    procedure SearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure btnClearFiltersClick(Sender: TObject);
     procedure btnSmartSearchClick(Sender: TObject);
     procedure btnClearSmartSearchClick(Sender: TObject);
@@ -89,6 +94,8 @@ type
     procedure btnPrintCardClick(Sender: TObject);
     procedure btnPrintCatalogClick(Sender: TObject);
     procedure btnExportXlsxClick(Sender: TObject);
+    procedure btnImportCsvClick(Sender: TObject);
+    procedure btnCsvTemplateClick(Sender: TObject);
     procedure btnFleetMatrixClick(Sender: TObject);
     procedure gridDiesDblClick(Sender: TObject);
   private
@@ -98,6 +105,7 @@ type
     FCustomerIDs: TList<Integer>;
     FMediaIDs: TList<Integer>;
     FMachineIDs: TList<Integer>;
+    FEnhancedGrid: TVittixGridAdapter;
     FIsSmartSearch: Boolean;
     function GetCurrentFilter: TDieSearchFilter;
     procedure InitGrid;
@@ -133,7 +141,20 @@ begin
   if not Assigned(FDieService) then
     FDieService := TDieService.Create;
 
+  if TDieVixConnectionManager.Instance.IsReadOnlyClient then
+  begin
+    btnNew.Enabled := False;
+    btnEdit.Enabled := False;
+    btnChangeStatus.Enabled := False;
+    btnRelocate.Enabled := False;
+    btnArchive.Enabled := False;
+    btnRestore.Enabled := False;
+    btnPermanentDelete.Enabled := False;
+    btnImportCsv.Enabled := False;
+  end;
+
   InitGrid;
+  FEnhancedGrid := TVittixGridAdapter.CreateForGrid(gridDies);
   LoadFilterLookups;
   LoadData;
 end;
@@ -344,6 +365,7 @@ procedure TfrmDieRegister.LoadData;
 var
   Filter: TDieSearchFilter;
   I: Integer;
+  ExactRow: Integer;
   Die: TDie;
   GapStr, LocStr: string;
 begin
@@ -357,9 +379,12 @@ begin
   if FDieList.Count > 0 then
   begin
     gridDies.RowCount := FDieList.Count + 1;
+    ExactRow := -1;
     for I := 0 to FDieList.Count - 1 do
     begin
       Die := FDieList[I];
+      if SameText(Trim(Filter.SearchText), Trim(Die.SerialNo)) then
+        ExactRow := I + 1;
       gridDies.Cells[0, I + 1] := Die.SerialNo;
       gridDies.Cells[1, I + 1] := Die.CustomerName;
       gridDies.Cells[2, I + 1] := Die.Description;
@@ -386,10 +411,31 @@ begin
 
       gridDies.Cells[11, I + 1] := FormatDateTime('yyyy-mm-dd hh:nn', Die.UpdatedAt);
     end;
+    { Barcode and QR labels encode the tooling serial. Selecting an exact match
+      makes keyboard-wedge scanners usable without mouse interaction. }
+    if ExactRow >= 1 then
+      gridDies.Row := ExactRow;
   end;
 
   lblCount.Caption := Format('Showing %d tooling records', [FDieList.Count]);
   lblSub3mmNotice.Caption := Format('* Dies with around gap < %0.3f mm require production management override.', [UmToMm(FDieService.GetMinAroundGapUm)]);
+  FEnhancedGrid.SyncFromLegacy;
+end;
+
+procedure TfrmDieRegister.SearchKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+var
+  Die: TDie;
+begin
+  if (Key = VK_RETURN) and (not FIsSmartSearch) then
+  begin
+    Die := GetSelectedDie;
+    if (Die.ID > 0) and SameText(Trim(edtSearch.Text), Trim(Die.SerialNo)) then
+    begin
+      Key := 0;
+      btnViewClick(Sender);
+    end;
+  end;
 end;
 
 procedure TfrmDieRegister.PerformSmartSearch;
@@ -530,6 +576,7 @@ begin
     [FSmartList.Count, ExactCnt, Near1Cnt, Near2Cnt, SlitCnt]
   );
   lblSub3mmNotice.Caption := 'CAUTION: Geometrical size match is NOT proof of physical tooling reusability. Detailed review required.';
+  FEnhancedGrid.SyncFromLegacy;
 end;
 
 procedure TfrmDieRegister.btnSmartSearchClick(Sender: TObject);
@@ -976,6 +1023,266 @@ begin
         RepSvc.Free;
       end;
     end;
+  finally
+    SaveDlg.Free;
+  end;
+end;
+
+procedure TfrmDieRegister.btnImportCsvClick(Sender: TObject);
+const
+  EXPECTED_HEADER = 'SERIAL_NO,CUSTOMER_NAME,MEDIA_NAME,TEETH,AROUND_SIZE_MM,ACROSS_SIZE_MM,AROUND_UPS,ACROSS_UPS,DESCRIPTION,INTERNAL_REF,CUSTOMER_REF,SHAPE,CUT_TYPE,STORAGE_LOCATION,NOTES';
+var
+  OpenDlg: TOpenDialog;
+  Lines, Fields, Errors: TStringList;
+  Customers: TList<TCustomer>;
+  MediaList: TList<TMedia>;
+  Cylinders: TList<TCylinder>;
+  FS: TFormatSettings;
+  Die: TDie;
+  RowIndex, I, CustomerID, MediaID, PitchUm, Teeth, AroundUps, AcrossUps: Integer;
+  AroundMm, AcrossMm: Double;
+  Imported, Skipped: Integer;
+  ErrorText, CustomerName, MediaName, ShapeName, CutTypeName: string;
+
+  procedure LoadFromExcel(const AFileName: string; ADestination: TStrings);
+  var
+    ExcelApp, Workbook, Worksheet, UsedRange, CellValue: OleVariant;
+    ExcelRow, ExcelCol, RowCount, ColumnCount: Integer;
+    ValueText, RowText: string;
+  begin
+    ExcelApp := Unassigned;
+    Workbook := Unassigned;
+    Worksheet := Unassigned;
+    UsedRange := Unassigned;
+    CellValue := Unassigned;
+    try
+      ExcelApp := CreateOleObject('Excel.Application');
+      ExcelApp.Visible := False;
+      ExcelApp.DisplayAlerts := False;
+      ExcelApp.AutomationSecurity := 3; { msoAutomationSecurityForceDisable }
+      Workbook := ExcelApp.Workbooks.Open(AFileName, 0, True);
+      Worksheet := Workbook.Worksheets.Item[1];
+      UsedRange := Worksheet.UsedRange;
+      RowCount := UsedRange.Rows.Count;
+      ColumnCount := UsedRange.Columns.Count;
+      for ExcelRow := 1 to RowCount do
+      begin
+        RowText := '';
+        for ExcelCol := 1 to ColumnCount do
+        begin
+          CellValue := UsedRange.Cells[ExcelRow, ExcelCol].Value2;
+          if VarIsNull(CellValue) or VarIsEmpty(CellValue) then
+            ValueText := ''
+          else if VarIsNumeric(CellValue) then
+            ValueText := FloatToStr(VarAsType(CellValue, varDouble), FS)
+          else
+            ValueText := VarToStr(CellValue);
+          ValueText := StringReplace(ValueText, '"', '""', [rfReplaceAll]);
+          if (Pos(',', ValueText) > 0) or (Pos('"', ValueText) > 0) or
+             (Pos(#10, ValueText) > 0) or (Pos(#13, ValueText) > 0) then
+            ValueText := '"' + ValueText + '"';
+          if ExcelCol > 1 then RowText := RowText + ',';
+          RowText := RowText + ValueText;
+        end;
+        if Trim(RowText) <> '' then
+          ADestination.Add(RowText);
+      end;
+    finally
+      VarClear(CellValue);
+      VarClear(UsedRange);
+      VarClear(Worksheet);
+      if not VarIsEmpty(Workbook) and not VarIsNull(Workbook) then
+      begin
+        try Workbook.Close(False); except end;
+      end;
+      if not VarIsEmpty(ExcelApp) and not VarIsNull(ExcelApp) then
+      begin
+        try ExcelApp.Quit; except end;
+      end;
+      VarClear(Workbook);
+      VarClear(ExcelApp);
+    end;
+  end;
+
+  function FindCustomerID(const AName: string): Integer;
+  var J: Integer;
+  begin
+    Result := 0;
+    for J := 0 to Customers.Count - 1 do
+      if SameText(Trim(Customers[J].Name), Trim(AName)) then
+        Exit(Customers[J].ID);
+  end;
+
+  function FindMediaID(const AName: string): Integer;
+  var J: Integer;
+  begin
+    Result := 0;
+    for J := 0 to MediaList.Count - 1 do
+      if SameText(Trim(MediaList[J].Name), Trim(AName)) then
+        Exit(MediaList[J].ID);
+  end;
+
+  function FindPitch(const ATeeth: Integer): Integer;
+  var J: Integer;
+  begin
+    Result := 0;
+    for J := 0 to Cylinders.Count - 1 do
+      if Cylinders[J].Teeth = ATeeth then
+        Exit(Cylinders[J].PitchUm);
+  end;
+
+begin
+  OpenDlg := TOpenDialog.Create(Self);
+  try
+    OpenDlg.Title := 'Import Rotary Tooling from CSV';
+    OpenDlg.Filter := 'Excel or CSV files (*.xlsx;*.xls;*.csv)|*.xlsx;*.xls;*.csv|All files (*.*)|*.*';
+    OpenDlg.Options := OpenDlg.Options + [ofFileMustExist, ofPathMustExist];
+    if not OpenDlg.Execute then Exit;
+
+    Lines := nil;
+    Fields := nil;
+    Errors := nil;
+    Customers := nil;
+    MediaList := nil;
+    Cylinders := nil;
+    try
+      Lines := TStringList.Create;
+      Fields := TStringList.Create;
+      Errors := TStringList.Create;
+      Customers := FDieService.GetActiveCustomers;
+      MediaList := FDieService.GetActiveMedia;
+      Cylinders := FDieService.GetActiveCylinders;
+      FS := TFormatSettings.Create('en-US');
+      if SameText(ExtractFileExt(OpenDlg.FileName), '.csv') then
+        Lines.LoadFromFile(OpenDlg.FileName, TEncoding.UTF8)
+      else
+        LoadFromExcel(OpenDlg.FileName, Lines);
+      if Lines.Count < 2 then
+        raise EDieVixValidationException.Create('CSV must contain the header and at least one data row.');
+      Fields.StrictDelimiter := True;
+      Fields.Delimiter := ',';
+      Fields.QuoteChar := '"';
+      Fields.DelimitedText := Lines[0];
+      if Fields.Count <> 15 then
+        raise EDieVixValidationException.Create('CSV header does not match the DieVix import template.');
+      if not SameText(Trim(Lines[0]), EXPECTED_HEADER) then
+        raise EDieVixValidationException.Create('CSV header must exactly match the DieVix import template.');
+      if MessageDlg(Format('Import %d CSV data row(s)? Existing records with duplicate serial numbers will be skipped.',
+        [Lines.Count - 1]), mtConfirmation, [mbYes, mbNo], 0) <> mrYes then
+        Exit;
+
+      Imported := 0;
+      Skipped := 0;
+      for RowIndex := 1 to Lines.Count - 1 do
+      begin
+        if Trim(Lines[RowIndex]) = '' then Continue;
+        Fields.DelimitedText := Lines[RowIndex];
+        try
+          if Fields.Count <> 15 then
+            raise EDieVixValidationException.Create('Expected 15 columns.');
+          if not TryStrToInt(Trim(Fields[3]), Teeth) or
+             not TryStrToFloat(Trim(Fields[4]), AroundMm, FS) or
+             not TryStrToFloat(Trim(Fields[5]), AcrossMm, FS) or
+             not TryStrToInt(Trim(Fields[6]), AroundUps) or
+             not TryStrToInt(Trim(Fields[7]), AcrossUps) then
+            raise EDieVixValidationException.Create('Invalid teeth, dimensions, or ups value. Use a dot for decimal dimensions.');
+          if Trim(Fields[0]) = '' then
+            raise EDieVixValidationException.Create('Serial number is required.');
+          PitchUm := FindPitch(Teeth);
+          if PitchUm <= 0 then
+            raise EDieVixValidationException.CreateFmt('No active cylinder is configured for %d teeth.', [Teeth]);
+          CustomerName := Trim(Fields[1]);
+          MediaName := Trim(Fields[2]);
+          CustomerID := FindCustomerID(CustomerName);
+          MediaID := FindMediaID(MediaName);
+          if (CustomerName <> '') and (CustomerID <= 0) then
+            raise EDieVixValidationException.Create('Customer not found or inactive: ' + CustomerName);
+          if (MediaName <> '') and (MediaID <= 0) then
+            raise EDieVixValidationException.Create('Media not found or inactive: ' + MediaName);
+
+          ShapeName := UpperCase(Trim(Fields[11]));
+          if (ShapeName <> '') and not (SameText(ShapeName, 'RECTANGLE') or
+             SameText(ShapeName, 'CIRCLE') or SameText(ShapeName, 'OVAL') or
+             SameText(ShapeName, 'SPECIAL')) then
+            raise EDieVixValidationException.Create('Shape must be RECTANGLE, CIRCLE, OVAL, or SPECIAL.');
+          CutTypeName := UpperCase(Trim(Fields[12]));
+          if (CutTypeName <> '') and not (SameText(CutTypeName, 'ROTARY') or
+             SameText(CutTypeName, 'FLEXIBLE') or SameText(CutTypeName, 'SEMI-ROTARY')) then
+            raise EDieVixValidationException.Create('Cut type must be ROTARY, FLEXIBLE, or SEMI-ROTARY.');
+
+          Die := TDie.CreateNew(Trim(Fields[0]), Teeth, AroundMm, AcrossMm, AroundUps, AcrossUps);
+          Die.PitchUm := PitchUm;
+          Die.CustomerID := CustomerID;
+          Die.MediaID := MediaID;
+          Die.Description := Fields[8];
+          Die.InternalRef := Fields[9];
+          Die.CustomerRef := Fields[10];
+          if ShapeName <> '' then Die.Shape := ShapeName;
+          if CutTypeName <> '' then Die.CutType := CutTypeName;
+          Die.StorageLocation := Fields[13];
+          Die.Notes := Fields[14];
+          FDieService.SaveDie(Die);
+          Inc(Imported);
+        except
+          on E: Exception do
+          begin
+            Inc(Skipped);
+            Errors.Add(Format('Row %d: %s', [RowIndex + 1, E.Message]));
+          end;
+        end;
+      end;
+
+      LoadData;
+      ErrorText := Format('Imported %d record(s); skipped %d row(s).', [Imported, Skipped]);
+      if Errors.Count > 0 then
+      begin
+        for I := 0 to Errors.Count - 1 do
+        begin
+          if I >= 20 then Break;
+          ErrorText := ErrorText + sLineBreak + Errors[I];
+        end;
+        if Errors.Count > 20 then
+          ErrorText := ErrorText + sLineBreak + Format('...and %d more row error(s).', [Errors.Count - 20]);
+      end;
+      if Skipped = 0 then
+        MessageDlg(ErrorText, mtInformation, [mbOK], 0)
+      else
+        MessageDlg(ErrorText, mtWarning, [mbOK], 0);
+    finally
+      if Assigned(Cylinders) then Cylinders.Free;
+      if Assigned(MediaList) then MediaList.Free;
+      if Assigned(Customers) then Customers.Free;
+      if Assigned(Errors) then Errors.Free;
+      if Assigned(Fields) then Fields.Free;
+      if Assigned(Lines) then Lines.Free;
+    end;
+  finally
+    OpenDlg.Free;
+  end;
+end;
+
+procedure TfrmDieRegister.btnCsvTemplateClick(Sender: TObject);
+const
+  HEADER = 'SERIAL_NO,CUSTOMER_NAME,MEDIA_NAME,TEETH,AROUND_SIZE_MM,ACROSS_SIZE_MM,AROUND_UPS,ACROSS_UPS,DESCRIPTION,INTERNAL_REF,CUSTOMER_REF,SHAPE,CUT_TYPE,STORAGE_LOCATION,NOTES';
+var
+  SaveDlg: TSaveDialog;
+  Content: TStringList;
+begin
+  SaveDlg := TSaveDialog.Create(Self);
+  try
+    SaveDlg.Title := 'Save DieVix CSV Import Template';
+    SaveDlg.Filter := 'CSV files (*.csv)|*.csv';
+    SaveDlg.DefaultExt := 'csv';
+    SaveDlg.FileName := 'DieVix_Rotary_Import_Template.csv';
+    if not SaveDlg.Execute then Exit;
+    Content := TStringList.Create;
+    try
+      Content.Add(HEADER);
+      Content.SaveToFile(SaveDlg.FileName, TEncoding.UTF8);
+    finally
+      Content.Free;
+    end;
+    MessageDlg('CSV template saved. Use dot decimal separators, existing customer/media names, and active cylinder tooth counts.', mtInformation, [mbOK], 0);
   finally
     SaveDlg.Free;
   end;

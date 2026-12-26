@@ -13,7 +13,6 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  FireDAC.Comp.Client,
   DieVix.Domain,
   DieVix.Repositories,
   DieVix.CalculationEngine;
@@ -36,6 +35,11 @@ type
     FStatusRepo: IDieStatusRepository;
     FLastGeneratedBase: string;
     FLastGeneratedCounter: Integer;
+    function ValidateDieInternal(
+      const ADie: TDie;
+      out AErrors: TArray<string>;
+      out AGapRes: TGapResult
+    ): Boolean;
   public
     constructor Create(
       ADieRepo: IDieRepository = nil;
@@ -207,12 +211,17 @@ begin
   );
 end;
 
-function TDieService.ValidateDie(const ADie: TDie; out AErrors: TArray<string>): Boolean;
+function TDieService.ValidateDieInternal(
+  const ADie: TDie;
+  out AErrors: TArray<string>;
+  out AGapRes: TGapResult
+): Boolean;
 var
   ErrList: TList<string>;
   NormSerial: string;
-  GapRes: TGapResult;
+  Cylinder: TCylinder;
 begin
+  AGapRes := Default(TGapResult);
   ErrList := TList<string>.Create;
   try
     NormSerial := Trim(ADie.SerialNo);
@@ -220,7 +229,15 @@ begin
       ErrList.Add('Die Serial Number cannot be empty.');
 
     if ADie.Teeth <= 0 then
-      ErrList.Add('Cylinder Teeth count must be greater than zero.');
+      ErrList.Add('Cylinder Teeth count must be greater than zero.')
+    else
+    begin
+      Cylinder := FCylinderRepo.GetByTeeth(ADie.Teeth);
+      if (Cylinder.Teeth <= 0) or not Cylinder.IsActive then
+        ErrList.Add('Select an active cylinder.')
+      else if (ADie.PitchUm > 0) and (ADie.PitchUm <> Cylinder.PitchUm) then
+        ErrList.Add('Die pitch must match the cylinder pitch.');
+    end;
 
     if ADie.AroundSizeMm <= 0.0 then
       ErrList.Add('Around label dimension must be greater than 0 mm.');
@@ -234,14 +251,14 @@ begin
     if ADie.AcrossUps < 1 then
       ErrList.Add('Across ups must be at least 1.');
 
-    // Geometry Calculation Check
+    // Geometry Calculation Check (computed exactly once per validation pass)
     if (ADie.Teeth > 0) and (ADie.AroundSizeMm > 0) and (ADie.AroundUps > 0) then
     begin
-      GapRes := CalculateDieGeometry(ADie.Teeth, ADie.AroundSizeMm, ADie.AroundUps, ADie.PitchUm);
-      if GapRes.Status = gsMechanicallyRejected then
-        ErrList.Add(Format('Mechanical error: %s', [GapRes.StatusMessage]))
-      else if GapRes.RequiresOverrideReason and (Trim(ADie.OverrideReason) = '') then
-        ErrList.Add(Format('Around gap (%0.3f mm) is below recommended %0.3f mm minimum. An Override Reason is required to save.', [GapRes.AroundGapMm, UmToMm(GetMinAroundGapUm)]));
+      AGapRes := CalculateDieGeometry(ADie.Teeth, ADie.AroundSizeMm, ADie.AroundUps, ADie.PitchUm);
+      if AGapRes.Status = gsMechanicallyRejected then
+        ErrList.Add(Format('Mechanical error: %s', [AGapRes.StatusMessage]))
+      else if AGapRes.RequiresOverrideReason and (Trim(ADie.OverrideReason) = '') then
+        ErrList.Add(Format('Around gap (%0.3f mm) is below recommended %0.3f mm minimum. An Override Reason is required to save.', [AGapRes.AroundGapMm, UmToMm(GetMinAroundGapUm)]));
     end;
 
     AErrors := ErrList.ToArray;
@@ -249,6 +266,13 @@ begin
   finally
     ErrList.Free;
   end;
+end;
+
+function TDieService.ValidateDie(const ADie: TDie; out AErrors: TArray<string>): Boolean;
+var
+  GapRes: TGapResult;
+begin
+  Result := ValidateDieInternal(ADie, AErrors, GapRes);
 end;
 
 function TDieService.GenerateSerialNumber(const ACutType: string): string;
@@ -315,17 +339,11 @@ begin
     raise EDieVixValidationException.Create('Die pitch must match the cylinder pitch.');
   ADie.PitchUm := Cylinder.PitchUm;
 
-  // 2. Perform live calculation
-  GapRes := CalculateDieGeometry(ADie.Teeth, ADie.AroundSizeMm, ADie.AroundUps, ADie.PitchUm);
-  if GapRes.Status = gsMechanicallyRejected then
-    raise EDieVixValidationException.CreateFmt('Mechanically rejected: %s', [GapRes.StatusMessage]);
+  // 2. Full validation (cylinder, pitch, and geometry evaluated in a single pass)
+  if not ValidateDieInternal(ADie, Errors, GapRes) then
+    raise EDieVixValidationException.Create('Validation failed: ' + string.Join('; ', Errors));
 
-  if GapRes.RequiresOverrideReason and (Trim(ADie.OverrideReason) = '') then
-    raise EDieVixValidationException.CreateFmt(
-      'Tooling around gap (%0.3f mm) is below the configured minimum (%0.3f mm). An override reason is required.',
-      [GapRes.AroundGapMm, UmToMm(GetMinAroundGapUm)]
-    );
-
+  // 3. Store geometry snapshot computed by that single pass
   ADie.AroundGapMm := GapRes.AroundGapMm;
   ADie.AroundGapUm := GapRes.AroundGapUm;
   case GapRes.Status of
@@ -336,10 +354,6 @@ begin
     ADie.GapStatus := 'APPROVED';
   end;
   ADie.GapPolicyStatus := ADie.GapStatus;
-
-  // 3. Field validation
-  if not ValidateDie(ADie, Errors) then
-    raise EDieVixValidationException.Create('Validation failed: ' + string.Join('; ', Errors));
 
   // 4. Update audit actor
   var Actor := Trim(AOperator);

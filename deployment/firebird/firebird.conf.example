@@ -1,0 +1,6 @@
+# Review these settings on the SERVER. Preserve configuration for other databases.
+RemoteServicePort = 3050
+WireCrypt = Required
+# Optional on a dedicated DieVix server, after defining all required aliases:
+# DatabaseAccess = None
+# Restrict inbound TCP 3050 to your LAN subnet using Windows Firewall.

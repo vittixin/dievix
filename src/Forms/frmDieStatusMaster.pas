@@ -11,7 +11,7 @@ uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.Grids,
   Vcl.ExtCtrls, System.Generics.Collections,
-  DieVix.Domain, DieVix.MasterDataService;
+  DieVix.Domain, DieVix.MasterDataService, DieVix.VittixGridAdapter;
 
 type
   TfrmDieStatusMaster = class(TForm)
@@ -40,6 +40,7 @@ type
   private
     FService: TMasterDataService;
     FStatusList: TList<TDieStatus>;
+    FEnhancedGrid: TVittixGridAdapter;
     procedure InitGrid;
     procedure LoadData;
     procedure ClearForm;
@@ -60,6 +61,7 @@ begin
   if not Assigned(FService) then
     FService := TMasterDataService.Create;
   InitGrid;
+  FEnhancedGrid := TVittixGridAdapter.CreateForGrid(gridStatuses);
   ClearForm;
   LoadData;
 end;
@@ -107,6 +109,7 @@ begin
   begin
     gridStatuses.RowCount := 2;
     gridStatuses.Rows[1].Clear;
+    FEnhancedGrid.SyncFromLegacy;
     Exit;
   end;
 
@@ -123,6 +126,7 @@ begin
     gridStatuses.Cells[3, Row + 1] := S.BadgeColor;
     gridStatuses.Cells[4, Row + 1] := IntToStr(S.SortOrder);
   end;
+  FEnhancedGrid.SyncFromLegacy;
 end;
 
 procedure TfrmDieStatusMaster.gridStatusesSelectCell(

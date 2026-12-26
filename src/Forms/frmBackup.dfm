@@ -764,7 +764,7 @@ object frmBackup: TfrmBackup
         Left = 0
         Top = 0
         Width = 852
-        Height = 45
+        Height = 62
         Align = alTop
         BevelOuter = bvNone
         Color = 15921906
@@ -823,10 +823,23 @@ object frmBackup: TfrmBackup
           TabOrder = 3
           OnClick = btnVerifySelectedClick
         end
+        object lblBackupHealth: TLabel
+          Left = 14
+          Top = 40
+          Width = 820
+          Height = 15
+          Caption = 'Database backup health: Scanning...'
+          Font.Charset = DEFAULT_CHARSET
+          Font.Color = clNavy
+          Font.Height = -11
+          Font.Name = 'Segoe UI Semibold'
+          Font.Style = []
+          ParentFont = False
+        end
       end
       object lvHistory: TListView
         Left = 12
-        Top = 55
+        Top = 68
         Width = 828
         Height = 340
         Columns = <

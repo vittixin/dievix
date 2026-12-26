@@ -8,6 +8,13 @@ Thank you for your interest in contributing to DieVix!
 - **Operating System:** Windows 10 / Windows 11 / Windows Server 2019+.
 
 ## Architecture Principles
+Server/client operations: normal desktop startup calls `VerifySchema`, which only
+reads migration history. Database creation, upgrades and backup verification use
+`DieVixAdmin`. Every migration writer must hold `AcquireMigrationLock` on a separate
+attachment so script commits do not release it. V016/V017 introduce explicit client
+roles and authenticated audit actors; new schema objects must include appropriate
+role grants in a new migration. See [deployment](docs/SERVER_CLIENT_DEPLOYMENT.md).
+
 1. **Integer Micrometre Precision:**
    - All internal geometric calculations in `src/Engine/DieVix.CalculationEngine.pas` must be in integer micrometres ($\mu\text{m}$, `Int64`).
    - Millimetres (`Double`) are strictly for UI display and DFM entry points.

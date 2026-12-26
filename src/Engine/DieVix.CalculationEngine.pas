@@ -34,6 +34,7 @@ const
   DEFAULT_MIN_GAP_UM = 3000;         // 3.000 mm (Standard recommended threshold)
   ROTATION_TOLERANCE_UM = 0;
   DEFAULT_HARD_BLOCK_GAP_UM = 2400;  // Shop default; explicit 0 disables the block
+  DEFAULT_HARD_BLOCK_GAP_MM = DEFAULT_HARD_BLOCK_GAP_UM / 1000.0;
   DEFAULT_MIN_GAP_MM = 3.0;
 
   { Standard production cylinder tooth counts (16 sizes in fleet) }
@@ -131,7 +132,7 @@ type
     const ALabelAroundMm: Double;
     const AAroundUps: Integer;
     const AMinGapMm: Double = DEFAULT_MIN_GAP_MM;
-    const AHardBlockGapMm: Double = 0.0;
+    const AHardBlockGapMm: Double = DEFAULT_HARD_BLOCK_GAP_MM;
     const APitchUm: Integer = STANDARD_PITCH_UM;
     const AAllowedFleet: TArray<Integer> = nil
   ): TGapResult;
@@ -152,7 +153,7 @@ type
     const AMaxUps: Integer;
     const AAvailableTeeth: TArray<Integer>;
     const AMinGapMm: Double = DEFAULT_MIN_GAP_MM;
-    const AHardBlockGapMm: Double = 0.0;
+    const AHardBlockGapMm: Double = DEFAULT_HARD_BLOCK_GAP_MM;
     const APitchUm: Integer = STANDARD_PITCH_UM;
     const AAllowedFleet: TArray<Integer> = nil
   ): TArray<TRecommendationResult>;
@@ -163,7 +164,7 @@ type
     const AUps: Integer;
     const AAvailableTeeth: TArray<Integer>;
     const AMinGapMm: Double = DEFAULT_MIN_GAP_MM;
-    const AHardBlockGapMm: Double = 0.0;
+    const AHardBlockGapMm: Double = DEFAULT_HARD_BLOCK_GAP_MM;
     const APitchUm: Integer = STANDARD_PITCH_UM;
     const AAllowedFleet: TArray<Integer> = nil
   ): TRecommendationResult;
@@ -307,7 +308,7 @@ function CalculateAroundGap(
 var
   TotalCutUm: Int64;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TGapResult);
   Result.Teeth := ATeeth;
   Result.AroundUps := AAroundUps;
   Result.LabelAroundUm := ALabelAroundUm;
@@ -363,20 +364,19 @@ begin
     Result.WastePercent := 0.0;
 
   // Policy evaluation:
-  // 1. Meets or exceeds configured minimum gap -> Standard Approved
-  if Result.TotalGapPoolUm >= (Int64(AAroundUps) * AMinGapUm) then
-  begin
-    Result.Status := gsStandardApproved;
-    Result.RequiresOverrideReason := False;
-    Result.StatusMessage := 'Approved (>= ' + FormatFloat('0.000', AMinGapUm / 1000.0) + ' mm)';
-  end
-  // 2. Below hard-block threshold (if hard block is explicitly configured > 0)
-  else if (AHardBlockGapUm > 0) and (Result.TotalGapPoolUm < (Int64(AAroundUps) * AHardBlockGapUm)) then
+  // Hard mechanical limits take priority, including inconsistent external settings.
+  if (AHardBlockGapUm > 0) and (Result.TotalGapPoolUm < (Int64(AAroundUps) * AHardBlockGapUm)) then
   begin
     Result.Status := gsMechanicallyRejected;
     Result.RequiresOverrideReason := False;
     Result.StatusMessage := 'Rejected: Gap below hard mechanical block threshold (< ' + 
                             FormatFloat('0.000', AHardBlockGapUm / 1000.0) + ' mm)';
+  end
+  else if Result.TotalGapPoolUm >= (Int64(AAroundUps) * AMinGapUm) then
+  begin
+    Result.Status := gsStandardApproved;
+    Result.RequiresOverrideReason := False;
+    Result.StatusMessage := 'Approved (>= ' + FormatFloat('0.000', AMinGapUm / 1000.0) + ' mm)';
   end
   // 3. Below minimum gap, but not hard blocked -> Warning requiring override reason
   else
@@ -505,7 +505,7 @@ var
   Found: Boolean;
   FilteredList: TList<Integer>;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TRecommendationResult);
   Result.Ups := AUps;
 
   if (AUps <= 0) or (ALabelAroundMm <= 0.0) then
@@ -662,7 +662,7 @@ begin
         if GapRes.TotalGapPoolUm < 0 then
           Continue;
 
-        FillChar(Rec, SizeOf(Rec), 0);
+        Rec := Default(TRecommendationResult);
         Rec.Ups := Ups;
         Rec.Teeth := Teeth;
         Rec.RepeatMm := GapRes.CylinderRepeatMm;

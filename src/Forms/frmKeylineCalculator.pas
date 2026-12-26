@@ -195,6 +195,7 @@ begin
   FCustomerIDs := TList<Integer>.Create;
   FCurrentExistingDies := TList<TSmartDieSearchResult>.Create;
   FZoomFactor := 1.0;
+  pnlPreviewCanvas.DoubleBuffered := True;
 
   if not Assigned(FKeylineService) then
   begin
@@ -342,7 +343,7 @@ begin
   edtMaxUps.Text := '10';
   edtFixedUps.Text := '3';
   edtAcrossUps.Text := '2';
-  edtMinAroundGap.Text := FormatFloat('0.000', DEFAULT_MIN_GAP_MM);
+  edtMinAroundGap.Text := FormatFloat('0.000', UmToMm(FDieService.GetMinAroundGapUm));
   edtAcrossGap.Text := FormatFloat('0.000', DEFAULT_MIN_GAP_MM);
   edtLeftMargin.Text := '5.000';
   edtRightMargin.Text := '5.000';
@@ -436,7 +437,7 @@ begin
   Input.FixedAroundUps := ValFixedUps;
   Input.AcrossUps := ValAcrossUps;
   Input.MinAroundGapMm := ValMinGap;
-  Input.HardBlockGapMm := 0.0;
+  Input.HardBlockGapMm := UmToMm(FDieService.GetHardBlockGapUm);
   Input.AcrossGapMm := ValAcrossGap;
   Input.LeftMarginMm := ValLeftM;
   Input.RightMarginMm := ValRightM;
@@ -604,6 +605,7 @@ begin
     Exit;
   end;
 
+  gridRecommendations.Canvas.Font.Style := [];
   CellTxt := gridRecommendations.Cells[ACol, ARow];
 
   if gdSelected in State then
@@ -866,6 +868,9 @@ begin
       X2 := PxX(LaneX2);
       Y1 := PxY(RowY1);
       Y2 := PxY(RowY2);
+
+      Canvas.Brush.Style := bsSolid;
+      Canvas.Brush.Color := clWhite;
 
       if SameText(FCurrentInput.Shape, 'Circle') or SameText(FCurrentInput.Shape, 'Oval') then
         Canvas.Ellipse(X1, Y1, X2, Y2)

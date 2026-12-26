@@ -115,10 +115,10 @@ begin
       end;
       Repo := TDieRepository.Create(C);
       Filter := TDieSearchFilter.Default; Filter.SearchText := 'ZZTEST-UPGRADE-1'; Filter.OnlySub3mm := True;
-      Dies := Repo.Search(Filter); try Assert.AreEqual(1,Dies.Count); finally Dies.Free; end;
+      Dies := Repo.Search(Filter); try Assert.AreEqual<Integer>(1,Dies.Count); finally Dies.Free; end;
       TReportRepository.OpenCatalog(Q,Filter); Assert.AreEqual(1,Q.RecordCount); Q.Close;
       C.ExecSQL('UPDATE APP_SETTING SET SETTING_VALUE = ''2800'' WHERE SETTING_KEY = ''MIN_AROUND_GAP_UM''');
-      Dies := Repo.Search(Filter); try Assert.AreEqual(0,Dies.Count); finally Dies.Free; end;
+      Dies := Repo.Search(Filter); try Assert.AreEqual<Integer>(0,Dies.Count); finally Dies.Free; end;
       TReportRepository.OpenCatalog(Q,Filter); Assert.IsTrue(Q.IsEmpty); Q.Close;
       Q.Open('SELECT ID, GAP_POLICY_STATUS FROM V_DIE_CATALOG WHERE SERIAL_NO = ''ZZTEST-UPGRADE-1''');
       ID := Q.Fields[0].AsInteger; Assert.AreEqual('APPROVED',Q.Fields[1].AsString); Q.Close;

@@ -1,0 +1,5 @@
+# Add to the Firebird server's databases.conf; preserve existing aliases.
+DIEVIX = C:\DieVix\Data\DIEVIX.FDB
+{
+    RemoteAccess = true
+}

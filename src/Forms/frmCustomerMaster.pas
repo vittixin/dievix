@@ -11,7 +11,7 @@ uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.Grids,
   Vcl.ExtCtrls, System.Generics.Collections, System.UITypes,
-  DieVix.Domain, DieVix.MasterDataService;
+  DieVix.Domain, DieVix.MasterDataService, DieVix.VittixGridAdapter;
 
 type
   TfrmCustomerMaster = class(TForm)
@@ -56,6 +56,7 @@ type
     FService: TMasterDataService;
     FCustomerList: TList<TCustomer>;
     FCurrentID: Integer;
+    FEnhancedGrid: TVittixGridAdapter;
     procedure InitGrid;
     procedure LoadData;
     procedure ClearForm;
@@ -76,6 +77,7 @@ begin
   if not Assigned(FService) then
     FService := TMasterDataService.Create;
   InitGrid;
+  FEnhancedGrid := TVittixGridAdapter.CreateForGrid(gridCustomers);
   ClearForm;
   LoadData;
 end;
@@ -139,6 +141,7 @@ begin
   begin
     gridCustomers.RowCount := 2;
     gridCustomers.Rows[1].Clear;
+    FEnhancedGrid.SyncFromLegacy;
     Exit;
   end;
 
@@ -157,6 +160,7 @@ begin
     else
       gridCustomers.Cells[6, Row + 1] := 'Inactive';
   end;
+  FEnhancedGrid.SyncFromLegacy;
 end;
 
 procedure TfrmCustomerMaster.gridCustomersSelectCell(

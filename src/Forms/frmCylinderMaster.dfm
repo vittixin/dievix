@@ -3,7 +3,7 @@ object frmCylinderMaster: TfrmCylinderMaster
   Top = 0
   Caption = 'Cylinder Fleet Master - DieVix'
   ClientHeight = 520
-  ClientWidth = 780
+  ClientWidth = 1120
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
@@ -18,7 +18,7 @@ object frmCylinderMaster: TfrmCylinderMaster
   object pnlTop: TPanel
     Left = 0
     Top = 0
-    Width = 780
+    Width = 1120
     Height = 65
     Align = alTop
     BevelOuter = bvNone
@@ -75,10 +75,10 @@ object frmCylinderMaster: TfrmCylinderMaster
   object gridCylinders: TStringGrid
     Left = 0
     Top = 65
-    Width = 780
+    Width = 1120
     Height = 275
     Align = alClient
-    ColCount = 6
+    ColCount = 7
     DefaultRowHeight = 24
     FixedCols = 0
     RowCount = 2
@@ -89,7 +89,7 @@ object frmCylinderMaster: TfrmCylinderMaster
   object pnlEdit: TPanel
     Left = 0
     Top = 340
-    Width = 780
+    Width = 1120
     Height = 180
     Align = alBottom
     BevelOuter = bvNone
@@ -166,7 +166,7 @@ object frmCylinderMaster: TfrmCylinderMaster
     object edtNotes: TEdit
       Left = 20
       Top = 85
-      Width = 520
+      Width = 720
       Height = 23
       TabOrder = 3
     end
@@ -199,7 +199,7 @@ object frmCylinderMaster: TfrmCylinderMaster
       OnClick = btnDeleteClick
     end
     object btnClose: TButton
-      Left = 670
+      Left = 1010
       Top = 130
       Width = 85
       Height = 30

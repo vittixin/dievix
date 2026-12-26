@@ -55,9 +55,15 @@ type
     Database: string;
     UserName: string;
     Password: string;
+    RoleName: string;
     VendorLib: string;
     CharSet: string;
     ConnectionTimeoutSec: Integer;
+    ServerBackupDirectory: string;
+    LocalDatabasePath: string;
+    function IsLocal: Boolean;
+    procedure Validate;
+    function ResolveDatabase(const AConfigDirectory: string): string;
     class function DefaultServer: TDatabaseConfig; static;
     class function DefaultEmbedded: TDatabaseConfig; static;
   end;
@@ -74,6 +80,9 @@ type
     FIniPath: string;
     procedure SetupDriverLink;
     procedure SetupWaitCursor;
+    procedure SetConfig(const AConfig: TDatabaseConfig);
+  protected
+    function ProtectPassword(const APassword: string; const AMachineScope: Boolean): string; virtual;
   public
     constructor Create;
     destructor Destroy; override;
@@ -91,6 +100,7 @@ type
 
     function GetConnection: TFDConnection;
     function TestConnection(out AErrorMsg: string): Boolean;
+    function CheckAndReconnect(out AErrorMsg: string): Boolean;
     function CreateNewConnection: TFDConnection;
     procedure CreateDatabaseIfMissing;
 
@@ -98,8 +108,15 @@ type
     function GetDatabaseSchemaVersion: Integer;
     function GetHighestAvailableMigrationVersion(const AMigrationsDir: string): Integer;
     function ApplyMigrations(const AMigrationsDir: string; out AAppliedCount: Integer; out ALog: string): Boolean;
+    function VerifySchema(const AMigrationsDir: string; out AError: string): Boolean;
+    function IsDatabaseAdministrator: Boolean;
+    function IsDataManager: Boolean;
+    function IsSecurityAdministrator: Boolean;
+    function IsReadOnlyClient: Boolean;
+    procedure RequireAdministrator;
+    function AcquireMigrationLock: TFDConnection;
 
-    property Config: TDatabaseConfig read FConfig write FConfig;
+    property Config: TDatabaseConfig read FConfig write SetConfig;
     property IniPath: string read FIniPath write FIniPath;
     property WaitCursor: TFDGUIxWaitCursor read FWaitCursor;
     property DriverLink: TFDPhysFBDriverLink read FDriverLink;
@@ -189,32 +206,27 @@ var
   CipherBytes: TBytes;
   Flags: DWORD;
 begin
-  Result := APlain;
+  Result := '';
   if APlain = '' then
     Exit;
-  try
-    PlainBytes := TEncoding.UTF8.GetBytes(APlain);
-    DataIn.cbData := Length(PlainBytes);
-    DataIn.pbData := PByte(PlainBytes);
-    FillChar(DataOut, SizeOf(DataOut), 0);
-    Flags := CRYPTPROTECT_UI_FORBIDDEN;
-    if AIsMachineScope then
-      Flags := Flags or CRYPTPROTECT_LOCAL_MACHINE;
+  PlainBytes := TEncoding.UTF8.GetBytes(APlain);
+  DataIn.cbData := Length(PlainBytes);
+  DataIn.pbData := PByte(PlainBytes);
+  FillChar(DataOut, SizeOf(DataOut), 0);
+  Flags := CRYPTPROTECT_UI_FORBIDDEN;
+  if AIsMachineScope then
+    Flags := Flags or CRYPTPROTECT_LOCAL_MACHINE;
 
-    if CryptProtectData(@DataIn, 'DieVixSecret', nil, nil, nil, Flags, @DataOut) then
-    begin
-      try
-        SetLength(CipherBytes, DataOut.cbData);
-        if DataOut.cbData > 0 then
-          Move(DataOut.pbData^, CipherBytes[0], DataOut.cbData);
-        Result := 'DPAPI:' + TNetEncoding.Base64String.EncodeBytesToString(CipherBytes);
-      finally
-        if DataOut.pbData <> nil then
-          LocalFree(HLOCAL(DataOut.pbData));
-      end;
-    end;
-  except
-    Result := APlain;
+  if not CryptProtectData(@DataIn, 'DieVixSecret', nil, nil, nil, Flags, @DataOut) then
+    RaiseLastOSError;
+  try
+    SetLength(CipherBytes, DataOut.cbData);
+    if DataOut.cbData > 0 then
+      Move(DataOut.pbData^, CipherBytes[0], DataOut.cbData);
+    Result := 'DPAPI:' + TNetEncoding.Base64String.EncodeBytesToString(CipherBytes);
+  finally
+    if DataOut.pbData <> nil then
+      LocalFree(HLOCAL(DataOut.pbData));
   end;
 end;
 
@@ -393,6 +405,7 @@ end;
 
 class function TDatabaseConfig.DefaultServer: TDatabaseConfig;
 begin
+  Result := Default(TDatabaseConfig);
   Result.Mode := cmServer;
   Result.Server := 'localhost';
   Result.Port := 3050;
@@ -406,6 +419,7 @@ end;
 
 class function TDatabaseConfig.DefaultEmbedded: TDatabaseConfig;
 begin
+  Result := Default(TDatabaseConfig);
   Result.Mode := cmEmbedded;
   Result.Server := '';
   Result.Port := 0;
@@ -418,6 +432,53 @@ begin
 end;
 
 { TDieVixConnectionManager }
+
+function TDatabaseConfig.IsLocal: Boolean;
+begin
+  Result := (Mode = cmEmbedded) or SameText(Server, 'localhost') or
+    SameText(Server, '127.0.0.1') or SameText(Server, '::1') or
+    ((GetEnvironmentVariable('COMPUTERNAME') <> '') and
+     SameText(Server, GetEnvironmentVariable('COMPUTERNAME')));
+end;
+
+procedure TDatabaseConfig.Validate;
+begin
+  if Trim(Database) = '' then
+    raise EDieVixValidationException.Create('Enter a database alias or database path.');
+  if (Mode = cmServer) and (Trim(Server) = '') then
+    raise EDieVixValidationException.Create('Enter the Firebird server hostname or IP address.');
+  if (Mode = cmServer) and ((Port < 1) or (Port > 65535)) then
+    raise EDieVixValidationException.Create('Port must be between 1 and 65535.');
+  if Trim(UserName) = '' then
+    raise EDieVixValidationException.Create('Enter your Firebird username.');
+  if (ConnectionTimeoutSec < 1) or (ConnectionTimeoutSec > 300) then
+    raise EDieVixValidationException.Create('Connection timeout must be between 1 and 300 seconds.');
+  if Database.StartsWith('\\') or Database.StartsWith('//') then
+    raise EDieVixValidationException.Create('Use a Firebird server alias or a path on its local disk, not a network share.');
+  if (VendorLib <> '') and not FileExists(VendorLib) then
+    raise EDieVixValidationException.Create('Firebird client library not found: ' + VendorLib);
+end;
+
+function TDatabaseConfig.ResolveDatabase(const AConfigDirectory: string): string;
+begin
+  Result := Trim(Database);
+  // A server alias is an identifier, even if a same-named file exists locally.
+  // Keep legacy relative filesystem paths only for a local server/embedded database.
+  if (Mode = cmServer) and
+    (not IsLocal or ((Pos('\', Result) = 0) and (Pos('/', Result) = 0))) then
+    Exit;
+  if (Result <> '') and not TPath.IsPathRooted(Result) then
+    Result := TPath.GetFullPath(TPath.Combine(AConfigDirectory, Result));
+end;
+
+procedure TDieVixConnectionManager.SetConfig(const AConfig: TDatabaseConfig);
+begin
+  if Assigned(FConnection) then
+    FConnection.Close;
+  FConfig := AConfig;
+  if Assigned(FDriverLink) then
+    SetupDriverLink;
+end;
 
 class procedure TDieVixConnectionManager.SetDefaultIniFileName(const AFileName: string);
 begin
@@ -442,14 +503,9 @@ begin
   SetupDriverLink;
 
   FConnection := TFDConnection.Create(nil);
-  if FileExists(FIniPath) then
-    LoadFromIni(FIniPath)
-  else
-  begin
-    LoadFromIni(FIniPath);
-    if not FileExists(FIniPath) then
-      ConfigureConnection(FConnection, FConfig);
-  end;
+  LoadFromIni(FIniPath);
+  if not FileExists(FIniPath) then
+    ConfigureConnection(FConnection, FConfig);
 end;
 
 destructor TDieVixConnectionManager.Destroy;
@@ -527,6 +583,7 @@ begin
   AConn.Params.Database := ACfg.Database;
   AConn.Params.UserName := ACfg.UserName;
   AConn.Params.Password := ACfg.Password;
+  AConn.Params.Values['RoleName'] := ACfg.RoleName;
   AConn.Params.Add('CharacterSet=' + ACfg.CharSet);
   AConn.Params.Add('OpenMode=Open');
 
@@ -548,6 +605,8 @@ begin
   AConn.TxOptions.Params.Add('lock_timeout=5');
   AConn.UpdateOptions.LockWait := True;
 
+  // Never silently reconnect and replay a write after a network failure.
+  AConn.ResourceOptions.AutoReconnect := False;
   AConn.LoginPrompt := False;
 end;
 
@@ -606,16 +665,13 @@ begin
       FConfig.Server := Ini.ReadString('Database', 'Server', 'localhost');
       FConfig.Port := Ini.ReadInteger('Database', 'Port', 3050);
       FConfig.Database := Ini.ReadString('Database', 'Database', 'DIEVIX.FDB');
-      if (ExtractFileDrive(FConfig.Database) = '') and not FConfig.Database.StartsWith('/') then
-      begin
-        if FileExists(TPath.Combine(ExtractFilePath(TargetFile), FConfig.Database)) then
-          FConfig.Database := TPath.GetFullPath(TPath.Combine(ExtractFilePath(TargetFile), FConfig.Database))
-        else if FileExists(TPath.Combine(ExtractFilePath(ParamStr(0)), FConfig.Database)) then
-          FConfig.Database := TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), FConfig.Database));
-      end;
+      FConfig.Database := FConfig.ResolveDatabase(ExtractFilePath(TargetFile));
       FConfig.UserName := Ini.ReadString('Database', 'UserName', 'SYSDBA');
       RawPassword := Ini.ReadString('Database', 'Password', '');
       FConfig.Password := UnprotectSecret(RawPassword);
+      FConfig.RoleName := Ini.ReadString('Database', 'RoleName', '');
+      FConfig.ServerBackupDirectory := Ini.ReadString('Administration', 'ServerBackupDirectory', '');
+      FConfig.LocalDatabasePath := Ini.ReadString('Administration', 'LocalDatabasePath', '');
       FConfig.VendorLib := Ini.ReadString('Database', 'VendorLib', 'C:\Program Files\Firebird\Firebird_5_0\fbclient.dll');
       FConfig.CharSet := Ini.ReadString('Database', 'CharacterSet', 'UTF8');
       FConfig.ConnectionTimeoutSec := Ini.ReadInteger('Database', 'Timeout', 15);
@@ -630,42 +686,51 @@ begin
   end;
 end;
 
+function TDieVixConnectionManager.ProtectPassword(const APassword: string;
+  const AMachineScope: Boolean): string;
+begin
+  Result := ProtectSecret(APassword, AMachineScope);
+end;
+
 procedure TDieVixConnectionManager.SaveToIni(const APath: string);
 var
-  Ini: TIniFile;
+  Ini: TMemIniFile;
   TargetFile: string;
   TargetDir: string;
+  ProtectedPassword: string;
 begin
-  if APath <> '' then
-    FIniPath := APath;
-
   TargetFile := FIniPath;
+  if APath <> '' then
+    TargetFile := APath;
+  // Protect before touching the destination. Failure must leave the old file intact.
+  ProtectedPassword := ProtectPassword(FConfig.Password, IsProgramDataConfigPath(TargetFile));
+  TargetDir := ExtractFilePath(TargetFile);
+  if (TargetDir <> '') and not DirectoryExists(TargetDir) then
+    TDirectory.CreateDirectory(TargetDir);
+
+  Ini := TMemIniFile.Create(TargetFile);
   try
-    TargetDir := ExtractFilePath(TargetFile);
-    if (TargetDir <> '') and not DirectoryExists(TargetDir) then
-      TDirectory.CreateDirectory(TargetDir);
+    if FConfig.Mode = cmEmbedded then
+      Ini.WriteString('Database', 'Mode', 'Embedded')
+    else
+      Ini.WriteString('Database', 'Mode', 'Server');
 
-    Ini := TIniFile.Create(TargetFile);
-    try
-      if FConfig.Mode = cmEmbedded then
-        Ini.WriteString('Database', 'Mode', 'Embedded')
-      else
-        Ini.WriteString('Database', 'Mode', 'Server');
-
-      Ini.WriteString('Database', 'Server', FConfig.Server);
-      Ini.WriteInteger('Database', 'Port', FConfig.Port);
-      Ini.WriteString('Database', 'Database', FConfig.Database);
-      Ini.WriteString('Database', 'UserName', FConfig.UserName);
-      Ini.WriteString('Database', 'Password', ProtectSecret(FConfig.Password, IsProgramDataConfigPath(TargetFile)));
-      Ini.WriteString('Database', 'VendorLib', FConfig.VendorLib);
-      Ini.WriteString('Database', 'CharacterSet', FConfig.CharSet);
-      Ini.WriteInteger('Database', 'Timeout', FConfig.ConnectionTimeoutSec);
-    finally
-      Ini.Free;
-    end;
-  except
-    // Safe fallback: never throw from inside exception handler
+    Ini.WriteString('Database', 'Server', FConfig.Server);
+    Ini.WriteInteger('Database', 'Port', FConfig.Port);
+    Ini.WriteString('Database', 'Database', FConfig.Database);
+    Ini.WriteString('Database', 'UserName', FConfig.UserName);
+    Ini.WriteString('Database', 'RoleName', FConfig.RoleName);
+    Ini.WriteString('Administration', 'ServerBackupDirectory', FConfig.ServerBackupDirectory);
+    Ini.WriteString('Administration', 'LocalDatabasePath', FConfig.LocalDatabasePath);
+    Ini.WriteString('Database', 'Password', ProtectedPassword);
+    Ini.WriteString('Database', 'VendorLib', FConfig.VendorLib);
+    Ini.WriteString('Database', 'CharacterSet', FConfig.CharSet);
+    Ini.WriteInteger('Database', 'Timeout', FConfig.ConnectionTimeoutSec);
+    Ini.UpdateFile;
+  finally
+    Ini.Free;
   end;
+  FIniPath := TargetFile;
 end;
 
 function TDieVixConnectionManager.GetConnection: TFDConnection;
@@ -708,7 +773,7 @@ begin
     ConfigureConnection(TempConn, FConfig);
     TempConn.Params.Values['OpenMode'] := 'Create';
 
-    if (FConfig.Mode = cmEmbedded) or (ExtractFileDrive(FConfig.Database) <> '') then
+    if FConfig.Mode = cmEmbedded then
     begin
       DbDir := ExtractFilePath(FConfig.Database);
       if (DbDir <> '') and not DirectoryExists(DbDir) then
@@ -758,7 +823,7 @@ var
 begin
   Result := 0;
   if not DirectoryExists(AMigrationsDir) then
-    Exit;
+    raise EDieVixValidationException.Create('Migrations directory not found: ' + AMigrationsDir);
 
   Files := TDirectory.GetFiles(AMigrationsDir, '*.sql');
   for F in Files do
@@ -768,8 +833,12 @@ begin
     begin
       if VerNum > Result then
         Result := VerNum;
-    end;
+    end
+    else
+      raise EDieVixValidationException.Create('Malformed migration file name: ' + FileName);
   end;
+  if Result = 0 then
+    raise EDieVixValidationException.Create('No migration scripts found in: ' + AMigrationsDir);
 end;
 
 function TDieVixConnectionManager.TestConnection(out AErrorMsg: string): Boolean;
@@ -777,11 +846,24 @@ var
   TestConn: TFDConnection;
 begin
   AErrorMsg := '';
+  try
+    FConfig.Validate;
+    SetupDriverLink;
+  except
+    on E: Exception do
+    begin
+      AErrorMsg := E.Message;
+      Exit(False);
+    end;
+  end;
   TestConn := CreateNewConnection;
   try
     try
       TestConn.Open;
       Result := TestConn.Connected;
+      if (FConfig.RoleName <> '') and
+        not SameText(Trim(string(TestConn.ExecSQLScalar('SELECT CURRENT_ROLE FROM RDB$DATABASE'))), FConfig.RoleName) then
+        raise EDieVixValidationException.Create('The requested database role is not granted to this user.');
     except
       on E: Exception do
       begin
@@ -791,6 +873,58 @@ begin
     end;
   finally
     TestConn.Free;
+  end;
+end;
+
+function TDieVixConnectionManager.CheckAndReconnect(out AErrorMsg: string): Boolean;
+var
+  ActiveRole: string;
+begin
+  AErrorMsg := '';
+  try
+    if not FConnection.Connected then
+    begin
+      ConfigureConnection(FConnection, FConfig);
+      FConnection.Open;
+    end;
+    FConnection.ExecSQLScalar('SELECT 1 FROM RDB$DATABASE');
+    if FConfig.RoleName <> '' then
+    begin
+      ActiveRole := Trim(string(FConnection.ExecSQLScalar('SELECT CURRENT_ROLE FROM RDB$DATABASE')));
+      if not SameText(ActiveRole, FConfig.RoleName) then
+        raise EDieVixValidationException.Create('The active database role changed unexpectedly.');
+    end;
+    Exit(True);
+  except
+    on E: Exception do
+      AErrorMsg := E.Message;
+  end;
+
+  { Retry the shared connection used by repositories and open editors. A probe
+    on a separate attachment would not repair a stale shared attachment. }
+  try
+    try
+      FConnection.Close;
+    except
+      { A broken wire connection may already be closed at the client layer. }
+    end;
+    ConfigureConnection(FConnection, FConfig);
+    FConnection.Open;
+    FConnection.ExecSQLScalar('SELECT 1 FROM RDB$DATABASE');
+    if FConfig.RoleName <> '' then
+    begin
+      ActiveRole := Trim(string(FConnection.ExecSQLScalar('SELECT CURRENT_ROLE FROM RDB$DATABASE')));
+      if not SameText(ActiveRole, FConfig.RoleName) then
+        raise EDieVixValidationException.Create('The active database role changed unexpectedly.');
+    end;
+    AErrorMsg := '';
+    Result := True;
+  except
+    on E: Exception do
+    begin
+      AErrorMsg := E.Message;
+      Result := False;
+    end;
   end;
 end;
 
@@ -889,6 +1023,7 @@ var
   NonAtomicScript: Boolean;
   NewInstallation: Boolean;
   ChecksumColumnBefore: Boolean;
+  LockConnection: TFDConnection;
 
   function HasSchemaVersionTable: Boolean;
   begin
@@ -966,7 +1101,19 @@ begin
       end;
     end;
 
-    // 4. Connect and prepare execution context
+    // 4. Authorization and database-wide lock on a separate attachment.
+    LockConnection := nil;
+    try
+      RequireAdministrator;
+      LockConnection := AcquireMigrationLock;
+    except
+      on E: Exception do
+      begin
+        ALog := E.Message;
+        Exit(False);
+      end;
+    end;
+    try
     Conn := GetConnection;
     Qry := TFDQuery.Create(nil);
     Script := TFDScript.Create(nil);
@@ -1119,8 +1266,175 @@ begin
       Script.Free;
       Qry.Free;
     end;
+    finally
+      LockConnection.Free;
+    end;
   finally
     MigrationList.Free;
+  end;
+end;
+
+function TDieVixConnectionManager.IsDatabaseAdministrator: Boolean;
+var
+  Q: TFDQuery;
+begin
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := GetConnection;
+    Q.Open('SELECT CURRENT_USER AS ACTOR, CURRENT_ROLE AS ACTIVE_ROLE, RDB$OWNER_NAME AS DB_OWNER ' +
+      'FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = ''RDB$DATABASE''');
+    Result := SameText(Trim(Q.FieldByName('ACTOR').AsString), 'SYSDBA') or
+      SameText(Trim(Q.FieldByName('ACTIVE_ROLE').AsString), 'RDB$ADMIN') or
+      SameText(Trim(Q.FieldByName('ACTOR').AsString), Trim(Q.FieldByName('DB_OWNER').AsString));
+  finally
+    Q.Free;
+  end;
+end;
+
+function TDieVixConnectionManager.IsReadOnlyClient: Boolean;
+var
+  ActiveRole: string;
+begin
+  ActiveRole := Trim(string(GetConnection.ExecSQLScalar(
+    'SELECT CURRENT_ROLE FROM RDB$DATABASE')));
+  Result := SameText(ActiveRole, 'DIEVIX_READONLY');
+end;
+
+function TDieVixConnectionManager.IsDataManager: Boolean;
+var
+  ActiveRole: string;
+begin
+  if IsDatabaseAdministrator then
+    Exit(True);
+  ActiveRole := Trim(string(GetConnection.ExecSQLScalar(
+    'SELECT CURRENT_ROLE FROM RDB$DATABASE')));
+  Result := SameText(ActiveRole, 'DIEVIX_MANAGER');
+end;
+
+function TDieVixConnectionManager.IsSecurityAdministrator: Boolean;
+var
+  Q: TFDQuery;
+begin
+  Result := False;
+  Q := TFDQuery.Create(nil);
+  try
+    Q.Connection := GetConnection;
+    Q.Open('SELECT CURRENT_USER AS LOGIN, CURRENT_ROLE AS ACTIVE_ROLE FROM RDB$DATABASE');
+    if SameText(Trim(Q.FieldByName('LOGIN').AsString), 'SYSDBA') or
+      SameText(Trim(Q.FieldByName('ACTIVE_ROLE').AsString), 'RDB$ADMIN') then
+      Exit(True);
+    Q.Close;
+    Q.Open('SELECT SEC$ADMIN FROM SEC$USERS WHERE UPPER(SEC$USER_NAME) = UPPER(CURRENT_USER)');
+    Result := not Q.IsEmpty and Q.Fields[0].AsBoolean;
+  except
+    Result := False;
+  end;
+  Q.Free;
+end;
+
+procedure TDieVixConnectionManager.RequireAdministrator;
+begin
+  if not IsDatabaseAdministrator then
+    raise EDieVixValidationException.Create('Database administrator credentials are required for this operation.');
+end;
+
+function TDieVixConnectionManager.AcquireMigrationLock: TFDConnection;
+var
+  Q: TFDQuery;
+begin
+  RequireAdministrator;
+  Result := CreateNewConnection;
+  try
+    Result.Open;
+    Q := TFDQuery.Create(nil);
+    try
+      Q.Connection := Result;
+      Q.Open('SELECT 1 FROM RDB$RELATIONS WHERE RDB$RELATION_NAME = ''DIEVIX_ADMIN_LOCK''');
+      if Q.IsEmpty then
+      begin
+        Q.Close;
+        // Bootstrap the lock on pre-V016 and empty databases. Concurrent bootstrap
+        // fails safely; the other administrator can retry after initialization.
+        Result.ExecSQL('CREATE TABLE DIEVIX_ADMIN_LOCK (LOCK_ID SMALLINT NOT NULL PRIMARY KEY CHECK (LOCK_ID = 1))');
+      end;
+      Q.Close;
+      Q.Open('SELECT LOCK_ID FROM DIEVIX_ADMIN_LOCK WHERE LOCK_ID = 1');
+      if Q.IsEmpty then
+      begin
+        Q.Close;
+        Result.ExecSQL('INSERT INTO DIEVIX_ADMIN_LOCK (LOCK_ID) VALUES (1)');
+      end;
+      Q.Close;
+      // NOWAIT makes a second administrator fail immediately, across all PCs.
+      Result.TxOptions.Params.Clear;
+      Result.TxOptions.Params.Add('read_committed');
+      Result.TxOptions.Params.Add('rec_version');
+      Result.TxOptions.Params.Add('nowait');
+      Result.StartTransaction;
+      Q.Open('SELECT LOCK_ID FROM DIEVIX_ADMIN_LOCK WHERE LOCK_ID = 1 WITH LOCK');
+      if Q.IsEmpty then
+        raise EDieVixValidationException.Create('Migration lock row is missing.');
+    finally
+      Q.Free;
+    end;
+  except
+    Result.Free;
+    raise EDieVixValidationException.Create('Cannot acquire the database migration lock. Another administrator may be upgrading the database.');
+  end;
+end;
+
+function TDieVixConnectionManager.VerifySchema(const AMigrationsDir: string; out AError: string): Boolean;
+var
+  Q: TFDQuery;
+  Files: TArray<string>;
+  F, Name, Stored: string;
+  Version, Highest, ExpectedCount, ActualCount: Integer;
+  Versions: TDictionary<Integer, Boolean>;
+begin
+  Result := False;
+  AError := '';
+  Q := TFDQuery.Create(nil);
+  Versions := TDictionary<Integer, Boolean>.Create;
+  try
+    try
+      Highest := GetHighestAvailableMigrationVersion(AMigrationsDir);
+      if GetDatabaseSchemaVersion <> Highest then
+        raise EDieVixValidationException.Create('Database schema differs from this application. Ask the administrator to run DieVixAdmin --migrate or install the matching client version.');
+      Q.Connection := GetConnection;
+      Q.Open('SELECT SETTING_VALUE FROM APP_SETTING WHERE SETTING_KEY = ''MIGRATION_PENDING''');
+      if not Q.IsEmpty then
+        raise EDieVixValidationException.Create('An incomplete migration requires administrator recovery.');
+      Q.Close;
+      Files := TDirectory.GetFiles(AMigrationsDir, '*.sql');
+      ExpectedCount := Length(Files);
+      Q.Open('SELECT COUNT(*) FROM SCHEMA_VERSION');
+      ActualCount := Q.Fields[0].AsInteger;
+      Q.Close;
+      if ActualCount <> ExpectedCount then
+        raise EDieVixValidationException.Create('Database migration history does not match this client.');
+      for F in Files do
+      begin
+        Name := ExtractFileName(F);
+        if not TryParseMigrationFileName(Name, Version) or Versions.ContainsKey(Version) then
+          raise EDieVixValidationException.Create('Invalid or duplicate migration version: ' + Name);
+        Versions.Add(Version, True);
+        Q.SQL.Text := 'SELECT SCRIPT_NAME, CHECKSUM FROM SCHEMA_VERSION WHERE VERSION_NUM = :V';
+        Q.ParamByName('V').AsInteger := Version;
+        Q.Open;
+        if Q.IsEmpty or not SameText(Q.FieldByName('SCRIPT_NAME').AsString, Name) then
+          raise EDieVixValidationException.Create('Migration history is missing or renamed: ' + Name);
+        Stored := Trim(Q.FieldByName('CHECKSUM').AsString);
+        Q.Close;
+        if (Stored = '') or not MigrationChecksumMatches(F, Stored) then
+          raise EDieVixValidationException.Create('Migration checksum requires administrator verification: ' + Name);
+      end;
+      Result := True;
+    except
+      on E: Exception do AError := E.Message;
+    end;
+  finally
+    Versions.Free;
+    Q.Free;
   end;
 end;
 

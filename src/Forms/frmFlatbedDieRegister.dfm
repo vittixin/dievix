@@ -70,8 +70,12 @@ object frmFlatbedDieRegister: TfrmFlatbedDieRegister
       Top = 64
       Width = 205
       Height = 23
+      Hint = 'Type or scan the flatbed tooling barcode/QR serial; press Enter to open an exact match.'
+      ParentShowHint = False
+      ShowHint = True
       TabOrder = 0
       OnChange = FilterChange
+      OnKeyDown = SearchKeyDown
     end
     object cmbCategoryFilter: TComboBox
       Left = 240
@@ -322,6 +326,15 @@ object frmFlatbedDieRegister: TfrmFlatbedDieRegister
       TabOrder = 9
       OnClick = btnExportXlsxClick
     end
+    object btnAuditHistory: TButton
+      Left = 925
+      Top = 6
+      Width = 120
+      Height = 28
+      Caption = 'Audit History'
+      TabOrder = 10
+      OnClick = btnAuditHistoryClick
+    end
     object btnClose: TButton
       Left = 1055
       Top = 6
@@ -329,7 +342,7 @@ object frmFlatbedDieRegister: TfrmFlatbedDieRegister
       Height = 28
       Anchors = [akTop, akRight]
       Caption = 'Close'
-      TabOrder = 10
+      TabOrder = 11
       OnClick = btnCloseClick
     end
   end

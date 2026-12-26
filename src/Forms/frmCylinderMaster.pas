@@ -11,7 +11,8 @@ uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes,
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.Grids,
   Vcl.ExtCtrls, System.Generics.Collections, System.UITypes,
-  DieVix.Domain, DieVix.MasterDataService, DieVix.CalculationEngine;
+  DieVix.Domain, DieVix.MasterDataService, DieVix.CalculationEngine,
+  DieVix.VittixGridAdapter;
 
 type
   TfrmCylinderMaster = class(TForm)
@@ -51,11 +52,14 @@ type
   private
     FService: TMasterDataService;
     FCylinderList: TList<TCylinder>;
+    FMachineList: TList<TMachine>;
+    FEnhancedGrid: TVittixGridAdapter;
     FIsNew: Boolean;
     procedure InitGrid;
     procedure LoadData;
     procedure UpdateRepeatDisplay;
     procedure ClearForm;
+    function MachinesForCylinder(const ATeeth: Integer): string;
   public
     property Service: TMasterDataService read FService write FService;
   end;
@@ -70,9 +74,11 @@ implementation
 procedure TfrmCylinderMaster.FormCreate(Sender: TObject);
 begin
   FCylinderList := TList<TCylinder>.Create;
+  FMachineList := TList<TMachine>.Create;
   if not Assigned(FService) then
     FService := TMasterDataService.Create;
   InitGrid;
+  FEnhancedGrid := TVittixGridAdapter.CreateForGrid(gridCylinders);
   ClearForm;
   LoadData;
 end;
@@ -80,11 +86,12 @@ end;
 procedure TfrmCylinderMaster.FormDestroy(Sender: TObject);
 begin
   FCylinderList.Free;
+  FMachineList.Free;
 end;
 
 procedure TfrmCylinderMaster.InitGrid;
 begin
-  gridCylinders.ColCount := 6;
+  gridCylinders.ColCount := 7;
   gridCylinders.RowCount := 2;
   gridCylinders.FixedRows := 1;
   gridCylinders.FixedCols := 0;
@@ -95,6 +102,7 @@ begin
   gridCylinders.Cells[3, 0] := 'Repeat (inch)';
   gridCylinders.Cells[4, 0] := 'Status';
   gridCylinders.Cells[5, 0] := 'Notes';
+  gridCylinders.Cells[6, 0] := 'Compatible Machines';
 
   gridCylinders.ColWidths[0] := 80;
   gridCylinders.ColWidths[1] := 100;
@@ -102,16 +110,54 @@ begin
   gridCylinders.ColWidths[3] := 100;
   gridCylinders.ColWidths[4] := 90;
   gridCylinders.ColWidths[5] := 250;
+  gridCylinders.ColWidths[6] := 280;
+end;
+
+function TfrmCylinderMaster.MachinesForCylinder(const ATeeth: Integer): string;
+var
+  MachineIDs: TList<Integer>;
+  Machine: TMachine;
+  MachineID: Integer;
+begin
+  Result := '';
+  MachineIDs := FService.MachineCylinderRepo.GetMachinesForCylinder(ATeeth);
+  try
+    for MachineID in MachineIDs do
+      for Machine in FMachineList do
+        if Machine.ID = MachineID then
+        begin
+          if Result <> '' then
+            Result := Result + ', ';
+          Result := Result + Machine.Code + ' - ' + Machine.Name;
+          if not Machine.IsActive then
+            Result := Result + ' (Inactive)';
+          Break;
+        end;
+  finally
+    MachineIDs.Free;
+  end;
+  if Result = '' then
+    Result := 'No machines assigned';
 end;
 
 procedure TfrmCylinderMaster.LoadData;
 var
   List: TList<TCylinder>;
+  Machines: TList<TMachine>;
   C: TCylinder;
   Row: Integer;
   Search: string;
+  Machine: TMachine;
 begin
   FCylinderList.Clear;
+  FMachineList.Clear;
+  Machines := FService.GetAllMachines(False);
+  try
+    for Machine in Machines do
+      FMachineList.Add(Machine);
+  finally
+    Machines.Free;
+  end;
   List := FService.GetAllCylinders(chkActiveOnly.Checked);
   try
     Search := Trim(edtSearch.Text);
@@ -132,6 +178,7 @@ begin
   begin
     gridCylinders.RowCount := 2;
     gridCylinders.Rows[1].Clear;
+    FEnhancedGrid.SyncFromLegacy;
     Exit;
   end;
 
@@ -148,7 +195,9 @@ begin
     else
       gridCylinders.Cells[4, Row + 1] := 'Inactive';
     gridCylinders.Cells[5, Row + 1] := C.Notes;
+    gridCylinders.Cells[6, Row + 1] := MachinesForCylinder(C.Teeth);
   end;
+  FEnhancedGrid.SyncFromLegacy;
 end;
 
 procedure TfrmCylinderMaster.gridCylindersSelectCell(

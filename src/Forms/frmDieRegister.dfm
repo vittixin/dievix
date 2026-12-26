@@ -77,11 +77,12 @@ object frmDieRegister: TfrmDieRegister
       Top = 65
       Width = 210
       Height = 23
-      Hint = 'Search Serial, Description, Customer Ref, Internal Ref'
+      Hint = 'Type or scan the tooling barcode/QR serial; also searches description and references. Press Enter to open an exact match.'
       ParentShowHint = False
       ShowHint = True
       TabOrder = 0
       OnChange = FilterChange
+      OnKeyDown = SearchKeyDown
     end
     object cmbCustomerFilter: TComboBox
       Left = 240
@@ -440,6 +441,24 @@ object frmDieRegister: TfrmDieRegister
       Caption = 'Fleet Matrix (PDF)...'
       TabOrder = 13
       OnClick = btnFleetMatrixClick
+    end
+    object btnImportCsv: TButton
+      Left = 645
+      Top = 44
+      Width = 155
+      Height = 28
+      Caption = 'Import Excel/CSV...'
+      TabOrder = 14
+      OnClick = btnImportCsvClick
+    end
+    object btnCsvTemplate: TButton
+      Left = 810
+      Top = 44
+      Width = 145
+      Height = 28
+      Caption = 'CSV Template...'
+      TabOrder = 15
+      OnClick = btnCsvTemplateClick
     end
   end
   object gridDies: TStringGrid

@@ -1452,7 +1452,7 @@ begin
     ChecksumVal := Trim(Qry.FieldByName('CHECKSUM').AsString);
     Qry.Close;
 
-    Assert.AreEqual(64, Length(ChecksumVal), 'Checksum must be a 64-character SHA-256 hex string');
+    Assert.AreEqual(64, Integer(Length(ChecksumVal)), 'Checksum must be a 64-character SHA-256 hex string');
   finally
     Qry.Free;
   end;

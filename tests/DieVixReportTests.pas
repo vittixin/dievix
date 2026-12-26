@@ -95,6 +95,9 @@ type
 
     [Test]
     procedure LiveGapPolicyAfterSettingsChange;
+
+    [Test]
+    procedure Test14_UnknownTemplateRejected;
   end;
 
 implementation
@@ -629,7 +632,7 @@ begin
     Filter.OnlySub3mm := True;
     Dies := FDieRepo.Search(Filter);
     try
-      Assert.AreEqual(0, Dies.Count, 'At the live minimum the warning filter excludes the die');
+      Assert.AreEqual<Integer>(0, Dies.Count, 'At the live minimum the warning filter excludes the die');
     finally
       Dies.Free;
     end;
@@ -645,6 +648,24 @@ begin
       FConn.ExecSQL('DELETE FROM DIE_AUDIT_LOG WHERE DIE_ID = ' + IntToStr(ID));
       FConn.ExecSQL('DELETE FROM DIE WHERE ID = ' + IntToStr(ID));
     end;
+  end;
+end;
+
+procedure TDieVixReportTests.Test14_UnknownTemplateRejected;
+var
+  RepSvc: TDieVixReportService;
+  Unknown, Known: string;
+begin
+  RepSvc := TDieVixReportService.Create(FConn, 'C:\NonExistent_Report_Directory_XYZ_123');
+  try
+    Unknown := RepSvc.ResolveTemplate('this_report_does_not_exist.vrt');
+    Assert.AreEqual('', Unknown,
+      'Unknown report templates must resolve to an empty string so ExecuteReport rejects them');
+
+    Known := RepSvc.ResolveTemplate('die_tooling_card.vrt');
+    Assert.IsTrue(Trim(Known) <> '', 'Known templates must still resolve to template JSON');
+  finally
+    RepSvc.Free;
   end;
 end;
 

@@ -147,6 +147,11 @@ type
 
     [Test]
     procedure Test32_CreateDraftDie_ConsecutiveCreationsNoCollisions;
+
+    [Test]
+    procedure Test33_CalculatorHonorsConfiguredGapPolicy;
+    [Test]
+    procedure Test34_CalculatorAndSaveValidationUseSameGapPolicy;
   end;
 
 implementation
@@ -994,6 +999,107 @@ begin
   Assert.IsTrue(Length(Draft1.SerialNo) >= 17);
   Assert.IsTrue(Length(Draft2.SerialNo) >= 17);
   Assert.AreNotEqual(Draft1.SerialNo, Draft2.SerialNo, 'Consecutive draft die creations must produce distinct serials');
+end;
+
+procedure TDieVixCalculatorTests.Test33_CalculatorHonorsConfiguredGapPolicy;
+var
+  CalcForm: TfrmKeylineCalculator;
+  OldMin, OldHard: string;
+  Row: Integer;
+  FoundHardBlocked: Boolean;
+begin
+  OldMin := FSettingRepo.GetValue('MIN_AROUND_GAP_UM');
+  OldHard := FSettingRepo.GetValue('HARD_BLOCK_GAP_UM');
+  try
+    FSettingRepo.SetValue('MIN_AROUND_GAP_UM', '3000', 'Configured minimum gap');
+    FSettingRepo.SetValue('HARD_BLOCK_GAP_UM', '5000', 'Configured hard block gap');
+
+    CalcForm := TfrmKeylineCalculator.CreateWithServices(nil, FKeylineService, FDieService);
+    try
+      // ResetInputs must initialise the min around gap from MIN_AROUND_GAP_UM
+      Assert.AreEqual('3.000', CalcForm.edtMinAroundGap.Text,
+        'ResetInputs must derive the min around gap from MIN_AROUND_GAP_UM');
+
+      // 96T with 2 ups of 150 mm: repeat 304.800 mm -> gap 2.400 mm, below the 5.000 mm hard block.
+      CalcForm.edtAroundSize.Text := '150.000';
+      CalcForm.edtAcrossSize.Text := '100.000';
+      CalcForm.rgUpsMode.ItemIndex := 1; // Fixed ups
+      CalcForm.edtFixedUps.Text := '2';
+      CalcForm.edtAcrossUps.Text := '1';
+      CalcForm.edtMinAroundGap.Text := '3.000';
+      CalcForm.btnCalculateClick(nil);
+
+      FoundHardBlocked := False;
+      for Row := 1 to CalcForm.gridRecommendations.RowCount - 1 do
+      begin
+        if (CalcForm.gridRecommendations.Cells[0, Row] = '2') and
+           (CalcForm.gridRecommendations.Cells[1, Row] = '96T') and
+           (Pos('IMPOSSIBLE', CalcForm.gridRecommendations.Cells[6, Row]) > 0) then
+          FoundHardBlocked := True;
+      end;
+
+      Assert.IsTrue(FoundHardBlocked,
+        '2-ups on 96T (2.400 mm gap) must be hard-blocked using the configured HARD_BLOCK_GAP_UM');
+    finally
+      CalcForm.Free;
+    end;
+  finally
+    FSettingRepo.SetValue('MIN_AROUND_GAP_UM', OldMin);
+    FSettingRepo.SetValue('HARD_BLOCK_GAP_UM', OldHard);
+  end;
+end;
+
+procedure TDieVixCalculatorTests.Test34_CalculatorAndSaveValidationUseSameGapPolicy;
+const
+  Labels: array[0..3] of Double = (100.0, 99.1, 98.6, 98.0);
+  MinGaps: array[0..2] of Int64 = (3000, 3000, 1000);
+  HardGaps: array[0..2] of Int64 = (2400, 0, 2400);
+var
+  Input: TKeylineInput;
+  Data: TKeylineCalculationResult;
+  Gap: TGapResult;
+  Rec: TKeylineRecommendation;
+  OldMin, OldHard: string;
+  PolicyIndex, LabelIndex: Integer;
+  Found: Boolean;
+  ActualStatus: TGapStatus;
+begin
+  OldMin := FSettingRepo.GetValue('MIN_AROUND_GAP_UM');
+  OldHard := FSettingRepo.GetValue('HARD_BLOCK_GAP_UM');
+  try
+    for PolicyIndex := Low(MinGaps) to High(MinGaps) do
+    begin
+      FSettingRepo.SetValue('MIN_AROUND_GAP_UM', IntToStr(MinGaps[PolicyIndex]));
+      FSettingRepo.SetValue('HARD_BLOCK_GAP_UM', IntToStr(HardGaps[PolicyIndex]));
+      for LabelIndex := Low(Labels) to High(Labels) do
+      begin
+        Input := TKeylineInput.CreateDefault(Labels[LabelIndex], 50);
+        Input.UpsMode := usmFixedUps;
+        Input.FixedAroundUps := 3;
+        Input.MinAroundGapMm := UmToMm(MinGaps[PolicyIndex]);
+        Input.HardBlockGapMm := UmToMm(HardGaps[PolicyIndex]);
+        Data := FKeylineService.Calculate(Input);
+        Gap := FDieService.CalculateDieGeometry(96, Labels[LabelIndex], 3, STANDARD_PITCH_UM);
+        Found := False;
+        for Rec in Data.Recommendations do
+          if Rec.Teeth = 96 then
+          begin
+            Found := True;
+            ActualStatus := Rec.GapStatus;
+            if ActualStatus = gsOptimal then
+              ActualStatus := gsStandardApproved;
+            Assert.AreEqual(Gap.Status, ActualStatus);
+            Assert.AreEqual(Gap.AroundGapUm, Rec.AroundGapUm);
+            Assert.AreEqual(Gap.RequiresOverrideReason, Rec.RequiresOverrideReason);
+            Assert.AreEqual(Gap.Status <> gsMechanicallyRejected, Rec.IsEligible);
+          end;
+        Assert.IsTrue(Found, 'Fixed-ups calculation must include 96T');
+      end;
+    end;
+  finally
+    FSettingRepo.SetValue('MIN_AROUND_GAP_UM', OldMin);
+    FSettingRepo.SetValue('HARD_BLOCK_GAP_UM', OldHard);
+  end;
 end;
 
 initialization

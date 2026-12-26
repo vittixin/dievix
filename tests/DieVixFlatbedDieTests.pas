@@ -113,6 +113,8 @@ type
     [Test]
     procedure Test21_SaveFlatbedDie_AutoGeneratesSerialIfEmpty;
     [Test]
+    procedure InsertIsAtomicOnAuditFailure;
+    [Test]
     procedure StatusAndLocationConcurrencyAndRollback;
     [Test]
     procedure DeletePolicyRefusals;
@@ -593,6 +595,54 @@ begin
   finally
     if SavedID > 0 then
       FConn.ExecSQL('DELETE FROM FLATBED_DIE WHERE ID = ' + IntToStr(SavedID));
+  end;
+end;
+
+procedure TDieVixFlatbedDieTests.InsertIsAtomicOnAuditFailure;
+var
+  Die: TFlatbedDie;
+  Qry: TFDQuery;
+  RemainingDies, RemainingAudits: Integer;
+  Raised: Boolean;
+begin
+  Qry := TFDQuery.Create(nil);
+  try
+    Qry.Connection := FConn;
+
+    // Force the audit INSERT to fail so the die INSERT must roll back with it.
+    FConn.ExecSQL('CREATE EXCEPTION ZZTEST_FB_ATOMIC_FAIL ''audit failure''');
+    FConn.ExecSQL(
+      'CREATE OR ALTER TRIGGER ZZTEST_FB_ATOMIC_TRG FOR FLATBED_DIE_AUDIT_LOG ACTIVE BEFORE INSERT POSITION 0 ' +
+      'AS BEGIN EXCEPTION ZZTEST_FB_ATOMIC_FAIL; END');
+    try
+      Die := TFlatbedDie.CreateNew('ZZTEST-FB-ATOMIC', 'ROLL_FORM', 60.0, 40.0, 1, 1);
+      Raised := False;
+      try
+        FFlatbedRepo.Insert(Die);
+      except
+        on E: Exception do
+          Raised := True;
+      end;
+      Assert.IsTrue(Raised, 'Insert must surface the audit failure');
+    finally
+      FConn.ExecSQL('DROP TRIGGER ZZTEST_FB_ATOMIC_TRG');
+      FConn.ExecSQL('DROP EXCEPTION ZZTEST_FB_ATOMIC_FAIL');
+    end;
+
+    Qry.SQL.Text := 'SELECT COUNT(*) FROM FLATBED_DIE WHERE SERIAL_NO = ''ZZTEST-FB-ATOMIC''';
+    Qry.Open;
+    RemainingDies := Qry.Fields[0].AsInteger;
+    Qry.Close;
+    Assert.AreEqual(0, RemainingDies,
+      'Failed Insert must roll back the die row, proving INSERT and audit share one transaction');
+
+    Qry.SQL.Text := 'SELECT COUNT(*) FROM FLATBED_DIE_AUDIT_LOG WHERE DIE_SERIAL_NO = ''ZZTEST-FB-ATOMIC''';
+    Qry.Open;
+    RemainingAudits := Qry.Fields[0].AsInteger;
+    Qry.Close;
+    Assert.AreEqual(0, RemainingAudits, 'Failed Insert must leave no orphan audit rows');
+  finally
+    Qry.Free;
   end;
 end;
 

@@ -68,6 +68,7 @@ DieVix/
 │   │   └── DieVix.BackupService.pas     # Database & Report Backup Service (gbak, hot copy, ZIP, manifests)
 │   └── Forms/                           # VCL Forms & DFM resources
 │       ├── frmMain.pas / .dfm           # Modern desktop shell & KPI dashboard
+│       ├── frmAuditLog.pas              # Read-only audit log viewer (rotary & flatbed history)
 │       ├── frmDieRegister.pas / .dfm    # Searchable & filterable Die Master Register with print actions
 │       ├── frmDieEditor.pas / .dfm      # Die tooling editor with live calculations & Job Card printing
 │       ├── frmKeylineCalculator.pas/.dfm# Interactive keyline calculator & CAD/vector export interface
@@ -104,60 +105,37 @@ DieVix/
 ### Firebird 5 Setup
 DieVix uses Firebird 5.0 (`DIEVIX.FDB`) with `UTF8` character set and `NUMERIC(9,3)` / `NUMERIC(18,3)` dimension storage.
 
-#### Recommended: Automated Migration Runner
-1. Create a blank database:
-   ```cmd
-   "C:\Program Files\Firebird\Firebird_5_0\isql.exe"
-   SQL> CREATE DATABASE 'localhost:C:/DieVix/data/DIEVIX.FDB' USER 'SYSDBA' PASSWORD 'your_password' DEFAULT CHARACTER SET UTF8;
-   SQL> QUIT;
-   ```
-2. Configure `DieVix.ini` (see below) pointing to `C:/DieVix/data/DIEVIX.FDB`.
-3. Launch `DieVix.exe`. The application's built-in migration runner will automatically apply all migrations (`V001` through `V015`) in version order, with recovery markers for released scripts that commit internally, and track applied versions in `SCHEMA_VERSION`.
+#### Server/client setup and administrator migrations
 
-#### Alternative: Manual Migration via `isql`
-To apply migrations manually:
+See [Server and client deployment](docs/SERVER_CLIENT_DEPLOYMENT.md) for server
+initialization, per-user roles, workstation setup, upgrades and scheduled backups.
+
+Build the desktop application with `build_app.bat` and the administrator tool
+with `build_admin.bat`. Normal workstation startup verifies schema history without
+writing it. Apply upgrades using a separate administrator configuration:
+
 ```cmd
-"C:\Program Files\Firebird\Firebird_5_0\isql.exe" -user SYSDBA -password your_password localhost:C:/DieVix/data/DIEVIX.FDB
-SQL> IN migrations/V001__initial_schema.sql;
-SQL> IN migrations/V002__seed_fleet_and_masters.sql;
-SQL> IN migrations/V003__die_inventory_extension.sql;
-SQL> IN migrations/V004__die_archive_and_safety.sql;
-SQL> IN migrations/V005__fix_pitch_and_gap_policy.sql;
-SQL> IN migrations/V006__audit_log_integrity.sql;
-SQL> IN migrations/V007__reconcile_gap_policy_and_audit_fk.sql;
-SQL> IN migrations/V008__audit_serial_and_pool_gap_policy.sql;
-SQL> IN migrations/V009__flatbed_die_inventory.sql;
-SQL> IN migrations/V010__schema_version_checksum.sql;
-SQL> IN migrations/V011__die_gap_status_and_precision.sql;
-SQL> IN migrations/V012__live_gap_policy.sql;
-SQL> IN migrations/V013__hard_block_default.sql;
-SQL> IN migrations/V014__enforce_cylinder_pitch.sql;
-SQL> IN migrations/V015__catalog_gap_snapshot.sql;
-SQL> QUIT;
+DieVixAdmin.exe --config C:\DieVix\DieVixAdmin.ini --migrate
 ```
 
-> [!NOTE]
-> **One-Time Backfill for Manual Legacy Databases:**  
-> If your database was previously initialized manually via `isql` with only V001 and V002 prior to the migration runner, run the following one-time backfill SQL to populate `SCHEMA_VERSION`:
-> ```sql
-> INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME) VALUES (1, 'V001__initial_schema.sql');
-> INSERT INTO SCHEMA_VERSION (VERSION_NUM, SCRIPT_NAME) VALUES (2, 'V002__seed_fleet_and_masters.sql');
-> COMMIT;
-> ```
-> This prevents primary-key duplicate errors and ensures future migrations are recognized seamlessly.
+The administrator tool creates a pre-migration backup and holds a database-wide
+migration lock. New migrations V016 and V017 add operator/read-only roles and
+attribution of operator writes to authenticated Firebird users. Existing released
+migration files remain unchanged. For standalone embedded use, select Embedded in
+the connection setup screen and use a local database path.
 
 ---
 
 ### Connection Configuration (`DieVix.ini`)
-Copy `DieVix.ini.example` to `DieVix.ini` beside `DieVix.exe` (or let the application generate it automatically on first run):
+Run `DieVix.exe --setup` to test and save a connection, or start from `deployment/DieVix.client.ini.example`. Use `--config <path>` to select an explicit INI:
 ```ini
 [Database]
 Mode=Server
-Server=localhost
+Server=DIEVIX-SERVER
 Port=3050
-Database=C:\DieVix\data\DIEVIX.FDB
-UserName=SYSDBA
-Password=your_password_here
+Database=DIEVIX
+UserName=dievix_operator
+Password=
 VendorLib=C:\Program Files\Firebird\Firebird_5_0\fbclient.dll
 CharacterSet=UTF8
 Timeout=15
@@ -176,6 +154,17 @@ build_app.bat
 ```
 Produces `bin\DieVix.exe`.
 
+Build scripts share `scripts\delphi_env.bat`. Set `DELPHI_ROOT` to override the
+Delphi installation directory and `VITTIX_REPORT_ROOT` to override the directory
+containing the VittixReport Pascal sources. Advanced overrides are `DCC`,
+`DELPHI_LIB`, `DUNITX_SRC`, `VITTIX_REPORT`, and `VITTIX_DBGRID_ROOT` (the sibling
+VittixDBGridController checkout). The defaults retain the Delphi 12 installation
+and sibling VittixReport and VittixDBGridController checkouts.
+
+Startup requires a populated `migrations` folder so schema compatibility and
+applied migration checksums can be verified. Missing, empty, or malformed migration
+directories stop startup with an error.
+
 ### Build & Run Automated Test Suite
 Before running the tests, copy `DieVixTests.ini.example` to `DieVixTests.ini` (which is gitignored) and configure a dedicated disposable test database.
 ```cmd
@@ -186,7 +175,17 @@ build_and_run_tests.bat
 > [!IMPORTANT]
 > **Test Safety Guard:** The test runner startup guard verifies that the database path in `DieVixTests.ini` contains `disposable` or `test` (case-insensitive) and is distinct from the production database specified in `DieVix.ini`. If either condition is not met, execution halts immediately with a non-zero exit code to guarantee real data is never touched.
 
-Compiles and executes all **200 DUnitX tests** covering calculation math, integer micrometre precision, commercial rounding, database repositories, migration runner atomicity, die tooling lifecycle, duplicate detection, optimistic locking, gap validation, VittixReport reporting architecture (Job Bag Cards, master register catalogs, and machine fleet matrix with native vector PDF & Excel XLSX exports), and full database & report backup/restore services (Firebird .fbk gbak streams, online physical snapshots, ZIP report replication, corruption guards, and bundle manifests).
+Compiles and executes the DUnitX suite covering calculation math, integer micrometre precision, commercial rounding, database repositories, migration runner atomicity, die tooling lifecycle, duplicate detection, optimistic locking, gap validation, VittixReport reporting architecture (Job Bag Cards, master register catalogs, and machine fleet matrix with native vector PDF & Excel XLSX exports), and full database & report backup/restore services (Firebird .fbk gbak streams, online physical snapshots, ZIP report replication, corruption guards, and bundle manifests).
+
+`tests\build_tests_win64.bat` compiles the full suite for Win64 without running it;
+`tests\build_and_run_tests_win64.bat` builds and runs it. Database tests require a
+Firebird client DLL matching the test executable architecture: 32-bit for Win32,
+64-bit for Win64. Configure `VendorLib` in `DieVixTests.ini` accordingly.
+
+`tests\build_and_run_calc_tests_win64.bat` runs the standalone calculation tests
+without Firebird. Calculation APIs default to a 2.4 mm hard block; pass an explicit
+zero to disable it. The keyline service and die save validation use the same
+calculation engine for gap classification.
 
 ### Regenerate Consolidated Schema
 To regenerate `src/Database/DieVix_Schema_Firebird5.sql` after adding or updating migrations in `migrations/`:

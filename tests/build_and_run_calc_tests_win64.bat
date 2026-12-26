@@ -5,9 +5,8 @@ cd /d "%~dp0"
 if not exist "..\bin\Win64" mkdir "..\bin\Win64"
 if not exist "..\dcu\Win64" mkdir "..\dcu\Win64"
 
-set DCC=C:\Program Files (x86)\Embarcadero\Studio\23.0\bin\dcc64.exe
-set DUNITX_SRC=C:\Program Files (x86)\Embarcadero\Studio\23.0\source\DUnitX
-set DELPHI_LIB=C:\Program Files (x86)\Embarcadero\Studio\23.0\lib\Win64\release
+call "..\scripts\delphi_env.bat" Win64
+if errorlevel 1 exit /b 1
 set SRC_PATHS=..\src\Engine
 
 echo Compiling DieVixCalculationTestsWin64 (Win64)...

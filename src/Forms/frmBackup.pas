@@ -83,6 +83,7 @@ type
     { History Tab }
     pnlHistTop: TPanel;
     lblHistFolder: TLabel;
+    lblBackupHealth: TLabel;
     edtHistFolder: TEdit;
     btnBrowseHistFolder: TButton;
     btnRefreshHistory: TButton;
@@ -178,6 +179,18 @@ begin
 
   var Cfg := TDieVixConnectionManager.Instance.Config;
   edtRestoreDest.Text := TPath.ChangeExtension(Cfg.Database, '_RESTORED.FDB');
+  var IsAdmin := TDieVixConnectionManager.Instance.IsDatabaseAdministrator;
+  btnBackupDatabase.Enabled := IsAdmin;
+  btnPhysicalHotBackup.Enabled := IsAdmin and Cfg.IsLocal;
+  btnRestoreDatabase.Enabled := IsAdmin and Cfg.IsLocal;
+  btnRunFullBackup.Enabled := IsAdmin and Cfg.IsLocal;
+  btnRunFullRestore.Enabled := IsAdmin and Cfg.IsLocal;
+  if not Cfg.IsLocal then
+  begin
+    lblDbDest.Caption := 'Backup file path on the Firebird server:';
+    btnBrowseDbDest.Enabled := False;
+    edtDbDest.Text := '';
+  end;
   edtFullRestoreDbTarget.Text := TPath.ChangeExtension(Cfg.Database, '_FULL_RESTORED.FDB');
 
   RefreshDbInfo;
@@ -241,15 +254,20 @@ end;
 procedure TfrmBackup.RefreshHistoryList;
 var
   Items: TArray<TBackupItemInfo>;
-  I: Integer;
+  I, DbBackupCount: Integer;
   ListItem: TListItem;
   HistDir: string;
+  LatestDbBackup: TDateTime;
+  LatestDbName: string;
 begin
   lvHistory.Items.BeginUpdate;
   try
     lvHistory.Items.Clear;
     HistDir := Trim(edtHistFolder.Text);
     Items := FService.EnumerateBackups(HistDir);
+    DbBackupCount := 0;
+    LatestDbBackup := 0;
+    LatestDbName := '';
 
     for I := 0 to High(Items) do
     begin
@@ -259,6 +277,33 @@ begin
       ListItem.SubItems.Add(FormatFloat('#,##0.0 KB', Items[I].FileSizeBytes / 1024.0));
       ListItem.SubItems.Add(FormatDateTime('YYYY-MM-DD HH:NN:SS', Items[I].ModifiedTime));
       ListItem.SubItems.Add(Items[I].FilePath);
+      if Items[I].BackupType in [btDatabaseFbk, btDatabasePhysical, btFullSystemBundle] then
+      begin
+        Inc(DbBackupCount);
+        if Items[I].ModifiedTime > LatestDbBackup then
+        begin
+          LatestDbBackup := Items[I].ModifiedTime;
+          LatestDbName := Items[I].FileName;
+        end;
+      end;
+    end;
+
+    if DbBackupCount = 0 then
+    begin
+      lblBackupHealth.Caption := 'Database backup health: NO DATABASE BACKUP FOUND';
+      lblBackupHealth.Font.Color := clRed;
+    end
+    else if (Now - LatestDbBackup) > 1.0 then
+    begin
+      lblBackupHealth.Caption := Format('Database backup health: OVERDUE — latest %s at %s (%d day(s) old; verify it)',
+        [LatestDbName, FormatDateTime('yyyy-mm-dd hh:nn', LatestDbBackup), Trunc(Now - LatestDbBackup)]);
+      lblBackupHealth.Font.Color := clRed;
+    end
+    else
+    begin
+      lblBackupHealth.Caption := Format('Database backup health: %d archive(s); latest %s at %s — verification status unknown',
+        [DbBackupCount, LatestDbName, FormatDateTime('yyyy-mm-dd hh:nn', LatestDbBackup)]);
+      lblBackupHealth.Font.Color := clNavy;
     end;
   finally
     lvHistory.Items.EndUpdate;

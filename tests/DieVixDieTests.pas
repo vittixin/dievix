@@ -214,6 +214,8 @@ type
     [Test]
     procedure Test54_SaveDie_AutoGeneratesSerialIfEmpty;
     [Test]
+    procedure CallerOwnedTransactionNotCommitted;
+    [Test]
     procedure DeletePolicyRefusals;
     [Test]
     procedure FieldAuditDiff;
@@ -1874,6 +1876,52 @@ begin
   finally
     if SavedID > 0 then
       FDieService.PermanentlyDeleteDie(SavedID, True);
+  end;
+end;
+
+procedure TDieVixDieTests.CallerOwnedTransactionNotCommitted;
+var
+  Die: TDie;
+  ID: Integer;
+  Qry: TFDQuery;
+  StoredDescription: string;
+begin
+  ID := CreateAndSaveTestDie('ZZTEST-PH3-CALLER-TX', 96, 98.0, 50.0, 3, 1);
+  try
+    Qry := TFDQuery.Create(nil);
+    try
+      Qry.Connection := FConn;
+
+      // The caller owns the transaction; the repository must not commit it.
+      FConn.StartTransaction;
+      try
+        Die := FDieRepo.GetByID(ID);
+        Die.Description := 'Caller-owned transaction edit';
+        Assert.IsTrue(FDieRepo.Update(Die), 'Update must succeed inside the caller transaction');
+
+        Qry.SQL.Text := 'SELECT DESCRIPTION FROM DIE WHERE ID = :ID';
+        Qry.ParamByName('ID').AsInteger := ID;
+        Qry.Open;
+        StoredDescription := Qry.Fields[0].AsString;
+        Qry.Close;
+        Assert.AreEqual('Caller-owned transaction edit', StoredDescription,
+          'Update must be visible inside the caller transaction');
+      finally
+        FConn.Rollback;
+      end;
+
+      Qry.SQL.Text := 'SELECT DESCRIPTION FROM DIE WHERE ID = :ID';
+      Qry.ParamByName('ID').AsInteger := ID;
+      Qry.Open;
+      StoredDescription := Qry.Fields[0].AsString;
+      Qry.Close;
+      Assert.AreNotEqual('Caller-owned transaction edit', StoredDescription,
+        'Repository Update must not prematurely commit a caller-owned transaction');
+    finally
+      Qry.Free;
+    end;
+  finally
+    FDieService.DeleteDie(ID, True);
   end;
 end;
 

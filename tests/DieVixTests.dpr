@@ -23,11 +23,14 @@ uses
   DieVix.KeylineService in '..\src\Services\DieVix.KeylineService.pas',
   DieVix.ReportService in '..\src\Services\DieVix.ReportService.pas',
   DieVix.BackupService in '..\src\Services\DieVix.BackupService.pas',
+  DieVix.PurgeService in '..\src\Services\DieVix.PurgeService.pas',
   DieVix.FlatbedDieService in '..\src\Services\DieVix.FlatbedDieService.pas',
   frmDieEditor in '..\src\Forms\frmDieEditor.pas' {frmDieEditor},
   frmDieRegister in '..\src\Forms\frmDieRegister.pas' {frmDieRegister},
   frmKeylineCalculator in '..\src\Forms\frmKeylineCalculator.pas' {frmKeylineCalculator},
   DieVixHardeningTests in 'DieVixHardeningTests.pas',
+  DieVixConfigurationTests in 'DieVixConfigurationTests.pas',
+  DieVixServerClientTests in 'DieVixServerClientTests.pas',
   DieVixCalculationTests in 'DieVixCalculationTests.pas',
   DieVixDatabaseTests in 'DieVixDatabaseTests.pas',
   DieVixDieTests in 'DieVixDieTests.pas',
@@ -88,7 +91,7 @@ begin
     Runner := TDUnitX.CreateRunner;
     Runner.UseRTTI := True;
 
-    Logger := TDUnitXConsoleLogger.Create(True);
+    Logger := TDUnitXConsoleLogger.Create(False);
     Runner.AddLogger(Logger);
 
     Results := Runner.Execute;

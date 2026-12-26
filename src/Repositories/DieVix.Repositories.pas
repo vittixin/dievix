@@ -215,7 +215,7 @@ begin
 
     while not Qry.Eof do
     begin
-      FillChar(Cust, SizeOf(Cust), 0);
+      Cust := Default(TCustomer);
       Cust.ID := Qry.FieldByName('ID').AsInteger;
       Cust.Code := Qry.FieldByName('CODE').AsString;
       Cust.Name := Qry.FieldByName('NAME').AsString;
@@ -239,7 +239,7 @@ function TCustomerRepository.GetByID(const AID: Integer): TCustomer;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TCustomer);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT ID, CODE, NAME, CONTACT_PERSON, PHONE, EMAIL, CITY, NOTES, IS_ACTIVE, CREATED_AT, UPDATED_AT ' +
@@ -269,7 +269,7 @@ function TCustomerRepository.GetByCode(const ACode: string): TCustomer;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TCustomer);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT ID, CODE, NAME, CONTACT_PERSON, PHONE, EMAIL, CITY, NOTES, IS_ACTIVE, CREATED_AT, UPDATED_AT ' +
@@ -396,7 +396,7 @@ begin
 
     while not Qry.Eof do
     begin
-      FillChar(M, SizeOf(M), 0);
+      M := Default(TMedia);
       M.ID := Qry.FieldByName('ID').AsInteger;
       M.Code := Qry.FieldByName('CODE').AsString;
       M.Name := Qry.FieldByName('NAME').AsString;
@@ -418,7 +418,7 @@ function TMediaRepository.GetByID(const AID: Integer): TMedia;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TMedia);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT ID, CODE, NAME, FACE_MATERIAL, LINER_MATERIAL, ADHESIVE_TYPE, TOTAL_CALIPER_UM, NOTES, IS_ACTIVE ' +
@@ -446,7 +446,7 @@ function TMediaRepository.GetByCode(const ACode: string): TMedia;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TMedia);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT ID, CODE, NAME, FACE_MATERIAL, LINER_MATERIAL, ADHESIVE_TYPE, TOTAL_CALIPER_UM, NOTES, IS_ACTIVE ' +
@@ -566,7 +566,7 @@ begin
     Qry.Open;
     while not Qry.Eof do
     begin
-      FillChar(S, SizeOf(S), 0);
+      S := Default(TDieStatus);
       S.Code := Qry.FieldByName('CODE').AsString;
       S.Description := Qry.FieldByName('DESCRIPTION').AsString;
       S.IsUsable := Qry.FieldByName('IS_USABLE').AsInteger = 1;
@@ -584,7 +584,7 @@ function TDieStatusRepository.GetByCode(const ACode: string): TDieStatus;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TDieStatus);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT CODE, DESCRIPTION, IS_USABLE, BADGE_COLOR, SORT_ORDER FROM DIE_STATUS WHERE CODE = :C';
@@ -662,7 +662,7 @@ begin
 
     while not Qry.Eof do
     begin
-      FillChar(Cyl, SizeOf(Cyl), 0);
+      Cyl := Default(TCylinder);
       Cyl.Teeth := Qry.FieldByName('TEETH').AsInteger;
       Cyl.PitchUm := Qry.FieldByName('PITCH_UM').AsInteger;
       Cyl.RepeatMm := Qry.FieldByName('REPEAT_MM').AsFloat;
@@ -681,7 +681,7 @@ function TCylinderRepository.GetByTeeth(const ATeeth: Integer): TCylinder;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TCylinder);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT TEETH, PITCH_UM, REPEAT_MM, REPEAT_INCH, IS_ACTIVE, NOTES FROM CYLINDER_SIZE WHERE TEETH = :T';
@@ -802,7 +802,7 @@ begin
 
     while not Qry.Eof do
     begin
-      FillChar(M, SizeOf(M), 0);
+      M := Default(TMachine);
       M.ID := Qry.FieldByName('ID').AsInteger;
       M.Code := Qry.FieldByName('CODE').AsString;
       M.Name := Qry.FieldByName('NAME').AsString;
@@ -824,7 +824,7 @@ function TMachineRepository.GetByID(const AID: Integer): TMachine;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TMachine);
   Qry := CreateQuery;
   try
     Qry.SQL.Text :=
@@ -853,7 +853,7 @@ function TMachineRepository.GetByCode(const ACode: string): TMachine;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TMachine);
   Qry := CreateQuery;
   try
     Qry.SQL.Text :=
@@ -1104,7 +1104,7 @@ begin
     Qry.Open;
     while not Qry.Eof do
     begin
-      FillChar(S, SizeOf(S), 0);
+      S := Default(TAppSetting);
       S.Key := Qry.FieldByName('SETTING_KEY').AsString;
       S.Value := Qry.FieldByName('SETTING_VALUE').AsString;
       S.Description := Qry.FieldByName('DESCRIPTION').AsString;
@@ -1180,7 +1180,7 @@ end;
 
 function TDieRepository.MapFromQuery(Qry: TFDQuery): TDie;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TDie);
   Result.ID := Qry.FieldByName('ID').AsInteger;
   Result.SerialNo := Qry.FieldByName('SERIAL_NO').AsString;
   Result.Description := Qry.FieldByName('DESCRIPTION').AsString;
@@ -1281,7 +1281,7 @@ function TDieRepository.GetByID(const AID: Integer): TDie;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TDie);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT * FROM V_DIE_CATALOG WHERE ID = :ID';
@@ -1298,7 +1298,7 @@ function TDieRepository.GetBySerial(const ASerialNo: string): TDie;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TDie);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT * FROM V_DIE_CATALOG WHERE UPPER(SERIAL_NO) = :S';
@@ -1340,9 +1340,6 @@ begin
     if AFilter.MediaID > 0 then
       Sql := Sql + ' AND (MEDIA_ID = :MEDIAID) ';
 
-    if Trim(AFilter.StatusCode) <> '' then
-      Sql := Sql + ' AND (STATUS_CODE = :STATUS) ';
-
     if Trim(AFilter.Shape) <> '' then
       Sql := Sql + ' AND (SHAPE = :SHAPE) ';
 
@@ -1377,7 +1374,7 @@ begin
       Qry.ParamByName('TEETH').AsInteger := AFilter.Teeth;
     if AFilter.MediaID > 0 then
       Qry.ParamByName('MEDIAID').AsInteger := AFilter.MediaID;
-    if Trim(AFilter.StatusCode) <> '' then
+    if (not AFilter.ActiveOnly) and (Trim(AFilter.StatusCode) <> '') then
       Qry.ParamByName('STATUS').AsString := Trim(AFilter.StatusCode);
     if Trim(AFilter.Shape) <> '' then
       Qry.ParamByName('SHAPE').AsString := Trim(AFilter.Shape);
@@ -1400,10 +1397,12 @@ var
   Qry: TFDQuery;
   Audit: TDieAuditEntry;
   Conn: TFDConnection;
+  StartedTx: Boolean;
 begin
   Result := 0;
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -1517,7 +1516,7 @@ begin
       Audit.OverrideReason := ADie.OverrideReason;
       AddAuditEntry(Audit);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
     finally
       Qry.Free;
@@ -1525,7 +1524,7 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
       var ConcurEx := TranslateDBException(E);
       if ConcurEx <> nil then
@@ -1543,17 +1542,21 @@ var
   FieldName, OldValue, NewValue: string;
   Audit: TDieAuditEntry;
   Conn: TFDConnection;
+  StartedTx: Boolean;
 begin
   Result := False;
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
     Previous := CreateQuery;
     Current := CreateQuery;
     try
-      Previous.Open('SELECT * FROM DIE WHERE ID = ' + IntToStr(ADie.ID));
+      Previous.SQL.Text := 'SELECT * FROM DIE WHERE ID = :ID';
+      Previous.ParamByName('ID').AsInteger := ADie.ID;
+      Previous.Open;
       Previous.FetchAll;
 
       Qry.SQL.Text :=
@@ -1667,14 +1670,16 @@ begin
 
       if not Result then
       begin
-        if Conn.InTransaction then
+        if StartedTx then
           Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before saving.'
         );
       end;
 
-      Current.Open('SELECT * FROM DIE WHERE ID = ' + IntToStr(ADie.ID));
+      Current.SQL.Text := 'SELECT * FROM DIE WHERE ID = :ID';
+      Current.ParamByName('ID').AsInteger := ADie.ID;
+      Current.Open;
       for I := 0 to Previous.FieldCount - 1 do
       begin
         FieldName := Previous.Fields[I].FieldName;
@@ -1695,7 +1700,7 @@ begin
         AddAuditEntry(Audit);
       end;
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
     finally
       Current.Free;
@@ -1705,7 +1710,7 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
       var ConcurEx := TranslateDBException(E);
       if ConcurEx <> nil then
@@ -1802,10 +1807,12 @@ var
   Conn: TFDConnection;
   SerialNo: string;
   RefusalReason: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     if not CanPermanentlyDelete(AID, RefusalReason) then
@@ -1841,7 +1848,7 @@ begin
       Qry.ExecSQL;
       Result := (Qry.RowsAffected > 0);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
     finally
       Qry.Free;
@@ -1849,9 +1856,13 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
-      raise;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
     end;
   end;
 end;
@@ -1865,6 +1876,7 @@ var
   Audit: TDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   EffectiveUser := Trim(AUser);
@@ -1872,7 +1884,8 @@ begin
     EffectiveUser := GetCurrentAppUser;
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -1884,7 +1897,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
@@ -1894,7 +1907,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before archiving.'
         );
@@ -1902,7 +1915,7 @@ begin
 
       if SameText(OldStatus, 'ARCHIVED') then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
 
@@ -1921,7 +1934,7 @@ begin
 
       if Qry.RowsAffected = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before archiving.'
         );
@@ -1935,7 +1948,7 @@ begin
       Audit.OverrideReason := AReason;
       AddAuditEntry(Audit);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
       Result := True;
     finally
@@ -1944,9 +1957,13 @@ begin
   except
     on E: Exception do
       begin
-        if Conn.InTransaction then
+        if StartedTx then
           Conn.Rollback;
-        raise;
+        var ConcurEx := TranslateDBException(E);
+        if ConcurEx <> nil then
+          raise ConcurEx
+        else
+          raise;
       end;
   end;
 end;
@@ -1960,6 +1977,7 @@ var
   Audit: TDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   EffectiveUser := Trim(AUser);
@@ -1967,7 +1985,8 @@ begin
     EffectiveUser := GetCurrentAppUser;
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -1979,7 +1998,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
@@ -1989,7 +2008,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before restoring.'
         );
@@ -1997,7 +2016,7 @@ begin
 
       if not SameText(OldStatus, 'ARCHIVED') then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
 
@@ -2016,7 +2035,7 @@ begin
 
       if Qry.RowsAffected = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before restoring.'
         );
@@ -2033,7 +2052,7 @@ begin
       Audit.OverrideReason := AReason;
       AddAuditEntry(Audit);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
       Result := True;
     finally
@@ -2042,9 +2061,13 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
-      raise;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
     end;
   end;
 end;
@@ -2080,6 +2103,7 @@ var
   Audit: TDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   if SameText(Trim(ANewStatusCode), 'ARCHIVED') then
@@ -2092,7 +2116,8 @@ begin
     EffectiveUser := GetCurrentAppUser;
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -2103,7 +2128,7 @@ begin
       Qry.Open;
       if Qry.Fields[0].AsInteger = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixValidationException.Create(
           Format('Status code "%s" does not exist in DIE_STATUS.', [Trim(ANewStatusCode)])
         );
@@ -2117,7 +2142,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
@@ -2127,7 +2152,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before changing status.'
         );
@@ -2149,7 +2174,7 @@ begin
 
       if Qry.RowsAffected = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before changing status.'
         );
@@ -2162,7 +2187,7 @@ begin
       Audit.OverrideReason := AReason;
       AddAuditEntry(Audit);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
       Result := True;
     finally
@@ -2171,7 +2196,7 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
       var ConcurEx := TranslateDBException(E);
       if ConcurEx <> nil then
@@ -2196,6 +2221,7 @@ var
   Audit: TDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   EffectiveUser := Trim(AUser);
@@ -2205,7 +2231,8 @@ begin
   NewLoc := Format('Rack %s, Shelf %s, Bin %s', [Trim(ARack), Trim(AShelf), Trim(ABin)]);
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -2216,7 +2243,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldLoc := Qry.FieldByName('STORAGE_LOCATION').AsString;
@@ -2226,7 +2253,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before updating location.'
         );
@@ -2253,7 +2280,7 @@ begin
 
       if Qry.RowsAffected = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before updating location.'
         );
@@ -2266,7 +2293,7 @@ begin
       Audit.Details := ANotes;
       AddAuditEntry(Audit);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
       Result := True;
     finally
@@ -2275,7 +2302,7 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
       var ConcurEx := TranslateDBException(E);
       if ConcurEx <> nil then
@@ -2607,7 +2634,7 @@ begin
 
         if MatchClass <> sdmExcluded then
         begin
-          FillChar(Item, SizeOf(Item), 0);
+          Item := Default(TSmartDieSearchResult);
           Item.Die := Die;
           Item.AroundDiffUm := DiffAroundUm;
           Item.AcrossDiffUm := DiffAcrossUm;
@@ -2633,10 +2660,10 @@ begin
           Exit(Ord(Left.MatchClass) - Ord(Right.MatchClass));
 
         if Left.AbsAroundDiffUm <> Right.AbsAroundDiffUm then
-          Exit(Left.AbsAroundDiffUm - Right.AbsAroundDiffUm);
+          Exit(TComparer<Int64>.Default.Compare(Left.AbsAroundDiffUm, Right.AbsAroundDiffUm));
 
         if Left.AbsAcrossDiffUm <> Right.AbsAcrossDiffUm then
-          Exit(Left.AbsAcrossDiffUm - Right.AbsAcrossDiffUm);
+          Exit(TComparer<Int64>.Default.Compare(Left.AbsAcrossDiffUm, Right.AbsAcrossDiffUm));
 
         if Left.Die.Teeth <> Right.Die.Teeth then
           Exit(Left.Die.Teeth - Right.Die.Teeth);
@@ -2673,7 +2700,7 @@ end;
 
 function TFlatbedDieRepository.MapFromQuery(Qry: TFDQuery): TFlatbedDie;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TFlatbedDie);
   Result.ID := Qry.FieldByName('ID').AsInteger;
   Result.SerialNo := Qry.FieldByName('SERIAL_NO').AsString;
   Result.Description := Qry.FieldByName('DESCRIPTION').AsString;
@@ -2752,7 +2779,7 @@ function TFlatbedDieRepository.GetByID(const AID: Integer): TFlatbedDie;
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TFlatbedDie);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT * FROM V_FLATBED_DIE_CATALOG WHERE ID = :ID';
@@ -2769,7 +2796,7 @@ function TFlatbedDieRepository.GetBySerial(const ASerialNo: string): TFlatbedDie
 var
   Qry: TFDQuery;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TFlatbedDie);
   Qry := CreateQuery;
   try
     Qry.SQL.Text := 'SELECT * FROM V_FLATBED_DIE_CATALOG WHERE UPPER(SERIAL_NO) = :S';
@@ -2813,9 +2840,6 @@ begin
     if AFilter.MediaID > 0 then
       Sql := Sql + ' AND (MEDIA_ID = :MEDIAID) ';
 
-    if Trim(AFilter.StatusCode) <> '' then
-      Sql := Sql + ' AND (STATUS_CODE = :STATUS) ';
-
     if Trim(AFilter.Shape) <> '' then
       Sql := Sql + ' AND (SHAPE = :SHAPE) ';
 
@@ -2847,7 +2871,7 @@ begin
       Qry.ParamByName('CUSTID').AsInteger := AFilter.CustomerID;
     if AFilter.MediaID > 0 then
       Qry.ParamByName('MEDIAID').AsInteger := AFilter.MediaID;
-    if Trim(AFilter.StatusCode) <> '' then
+    if (not AFilter.ActiveOnly) and (Trim(AFilter.StatusCode) <> '') then
       Qry.ParamByName('STATUS').AsString := Trim(AFilter.StatusCode);
     if Trim(AFilter.Shape) <> '' then
       Qry.ParamByName('SHAPE').AsString := Trim(AFilter.Shape);
@@ -2913,7 +2937,7 @@ begin
            ATargetAroundMm, ATargetAcrossMm,
            AAllowRotation and Die.CanRotate, Rotated, AToleranceMm) then
       begin
-        FillChar(Match, SizeOf(Match), 0);
+        Match := Default(TFlatbedDieSearchResult);
         Match.Die := Die;
         Match.IsRotated := Rotated;
         if Rotated then
@@ -2941,10 +2965,17 @@ function TFlatbedDieRepository.Insert(var ADie: TFlatbedDie): Integer;
 var
   Qry: TFDQuery;
   Audit: TFlatbedDieAuditEntry;
+  Conn: TFDConnection;
+  StartedTx: Boolean;
 begin
   Result := 0;
-  Qry := CreateQuery;
+  Conn := GetConn;
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
+    Conn.StartTransaction;
   try
+    Qry := CreateQuery;
+    try
     Qry.SQL.Text :=
       'INSERT INTO FLATBED_DIE (' +
       '  SERIAL_NO, DESCRIPTION, CATEGORY, CUSTOMER_ID, MEDIA_ID, ' +
@@ -3055,8 +3086,23 @@ begin
 
     Audit := TFlatbedDieAuditEntry.CreateEntry(Result, 'CREATE', 'Flatbed die tooling registered', ADie.CreatedBy, ADie.SerialNo);
     AddAuditEntry(Audit);
+
+    if StartedTx then
+      Conn.Commit;
   finally
     Qry.Free;
+  end;
+  except
+    on E: Exception do
+    begin
+      if StartedTx then
+        Conn.Rollback;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
+    end;
   end;
 end;
 
@@ -3065,10 +3111,12 @@ var
   Qry: TFDQuery;
   Audit: TFlatbedDieAuditEntry;
   Conn: TFDConnection;
+  StartedTx: Boolean;
 begin
   Result := False;
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -3195,11 +3243,12 @@ begin
     finally
       Qry.Free;
     end;
-    Conn.Commit;
+    if StartedTx then
+      Conn.Commit;
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then Conn.Rollback;
+      if StartedTx then Conn.Rollback;
       var ConcurEx := TranslateDBException(E);
       if ConcurEx <> nil then raise ConcurEx else raise;
     end;
@@ -3265,10 +3314,12 @@ var
   Conn: TFDConnection;
   SerialNo: string;
   RefusalReason: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     if not CanPermanentlyDelete(AID, RefusalReason) then
@@ -3300,7 +3351,7 @@ begin
       Qry.ExecSQL;
       Result := (Qry.RowsAffected > 0);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
     finally
       Qry.Free;
@@ -3308,9 +3359,13 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
-      raise;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
     end;
   end;
 end;
@@ -3324,6 +3379,7 @@ var
   Audit: TFlatbedDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   EffectiveUser := Trim(AUser);
@@ -3331,7 +3387,8 @@ begin
     EffectiveUser := GetCurrentAppUser;
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -3342,7 +3399,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
@@ -3352,7 +3409,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The flatbed die record has been modified by another session. Please reload and review before archiving.'
         );
@@ -3360,7 +3417,7 @@ begin
 
       if SameText(OldStatus, 'ARCHIVED') then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
 
@@ -3390,7 +3447,7 @@ begin
         AddAuditEntry(Audit);
       end;
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
     finally
       Qry.Free;
@@ -3398,9 +3455,13 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
-      raise;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
     end;
   end;
 end;
@@ -3414,6 +3475,7 @@ var
   Audit: TFlatbedDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   EffectiveUser := Trim(AUser);
@@ -3421,7 +3483,8 @@ begin
     EffectiveUser := GetCurrentAppUser;
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -3432,7 +3495,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
@@ -3442,7 +3505,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The flatbed die record has been modified by another session. Please reload and review before restoring.'
         );
@@ -3450,7 +3513,7 @@ begin
 
       if not SameText(OldStatus, 'ARCHIVED') then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
 
@@ -3480,7 +3543,7 @@ begin
         AddAuditEntry(Audit);
       end;
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
     finally
       Qry.Free;
@@ -3488,9 +3551,13 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
-      raise;
+      var ConcurEx := TranslateDBException(E);
+      if ConcurEx <> nil then
+        raise ConcurEx
+      else
+        raise;
     end;
   end;
 end;
@@ -3527,6 +3594,7 @@ var
   Audit: TFlatbedDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   if SameText(Trim(ANewStatusCode), 'ARCHIVED') then
@@ -3539,7 +3607,8 @@ begin
     EffectiveUser := GetCurrentAppUser;
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -3550,7 +3619,7 @@ begin
       Qry.Open;
       if Qry.Fields[0].AsInteger = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixValidationException.Create(
           Format('Status code "%s" does not exist in DIE_STATUS.', [Trim(ANewStatusCode)])
         );
@@ -3564,7 +3633,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldStatus := Qry.FieldByName('STATUS_CODE').AsString;
@@ -3574,7 +3643,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before changing status.'
         );
@@ -3596,7 +3665,7 @@ begin
 
       if Qry.RowsAffected = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before changing status.'
         );
@@ -3608,7 +3677,7 @@ begin
       Audit.NewValue := ANewStatusCode;
       AddAuditEntry(Audit);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
       Result := True;
     finally
@@ -3617,7 +3686,7 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
       var ConcurEx := TranslateDBException(E);
       if ConcurEx <> nil then
@@ -3642,6 +3711,7 @@ var
   Audit: TFlatbedDieAuditEntry;
   Conn: TFDConnection;
   EffectiveUser: string;
+  StartedTx: Boolean;
 begin
   Result := False;
   EffectiveUser := Trim(AUser);
@@ -3651,7 +3721,8 @@ begin
   NewLoc := Format('Rack %s, Shelf %s, Bin %s', [Trim(ARack), Trim(AShelf), Trim(ABin)]);
 
   Conn := GetConn;
-  if not Conn.InTransaction then
+  StartedTx := not Conn.InTransaction;
+  if StartedTx then
     Conn.StartTransaction;
   try
     Qry := CreateQuery;
@@ -3662,7 +3733,7 @@ begin
       Qry.Open;
       if Qry.IsEmpty then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         Exit;
       end;
       OldLoc := Qry.FieldByName('STORAGE_LOCATION').AsString;
@@ -3672,7 +3743,7 @@ begin
 
       if (AExpectedVersion > 0) and (OldVersion <> AExpectedVersion) then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before updating location.'
         );
@@ -3699,7 +3770,7 @@ begin
 
       if Qry.RowsAffected = 0 then
       begin
-        if Conn.InTransaction then Conn.Rollback;
+        if StartedTx then Conn.Rollback;
         raise EDieVixConcurrencyException.Create(
           'Concurrency conflict: The die record has been modified by another session. Please reload and review before updating location.'
         );
@@ -3712,7 +3783,7 @@ begin
       Audit.Details := ANotes;
       AddAuditEntry(Audit);
 
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Commit;
       Result := True;
     finally
@@ -3721,7 +3792,7 @@ begin
   except
     on E: Exception do
     begin
-      if Conn.InTransaction then
+      if StartedTx then
         Conn.Rollback;
       var ConcurEx := TranslateDBException(E);
       if ConcurEx <> nil then
@@ -3749,7 +3820,7 @@ begin
 
     while not Qry.Eof do
     begin
-      FillChar(Entry, SizeOf(Entry), 0);
+      Entry := Default(TFlatbedDieAuditEntry);
       Entry.ID := Qry.FieldByName('ID').AsInteger;
       Entry.FlatbedDieID := Qry.FieldByName('FLATBED_DIE_ID').AsInteger;
       Entry.DieSerialNo := Qry.FieldByName('DIE_SERIAL_NO').AsString;

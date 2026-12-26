@@ -15,7 +15,7 @@ uses
   Vcl.Graphics, Vcl.Controls, Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.Grids,
   Vcl.ExtCtrls, System.Generics.Collections, System.UITypes,
   DieVix.Domain, DieVix.CalculationEngine, DieVix.FlatbedDieService, DieVix.ReportService,
-  frmFlatbedDieEditor;
+  DieVix.ConnectionManager, frmFlatbedDieEditor, DieVix.VittixGridAdapter;
 
 type
   TfrmFlatbedDieRegister = class(TForm)
@@ -53,6 +53,7 @@ type
     btnPrintCard: TButton;
     btnPrintCatalog: TButton;
     btnExportXlsx: TButton;
+    btnAuditHistory: TButton;
     btnClose: TButton;
     gridDies: TStringGrid;
     pnlStatus: TPanel;
@@ -61,6 +62,7 @@ type
     procedure FormCreate(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FilterChange(Sender: TObject);
+    procedure SearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     procedure btnClearFiltersClick(Sender: TObject);
     procedure btnSmartSearchClick(Sender: TObject);
     procedure btnClearSmartSearchClick(Sender: TObject);
@@ -74,6 +76,7 @@ type
     procedure btnPrintCardClick(Sender: TObject);
     procedure btnPrintCatalogClick(Sender: TObject);
     procedure btnExportXlsxClick(Sender: TObject);
+    procedure btnAuditHistoryClick(Sender: TObject);
     procedure btnCloseClick(Sender: TObject);
     procedure gridDiesDblClick(Sender: TObject);
   private
@@ -81,6 +84,7 @@ type
     FDieList: TList<TFlatbedDie>;
     FMatchList: TList<TFlatbedDieSearchResult>;
     FCustomerIDs: TList<Integer>;
+    FEnhancedGrid: TVittixGridAdapter;
     FIsSmartSearchActive: Boolean;
     procedure SetupGrid;
     procedure PopulateCombos;
@@ -102,7 +106,17 @@ begin
   FCustomerIDs := TList<Integer>.Create;
   FIsSmartSearchActive := False;
 
+  if TDieVixConnectionManager.Instance.IsReadOnlyClient then
+  begin
+    btnNew.Enabled := False;
+    btnEdit.Enabled := False;
+    btnArchive.Enabled := False;
+    btnRestore.Enabled := False;
+    btnPermanentDelete.Enabled := False;
+  end;
+
   SetupGrid;
+  FEnhancedGrid := TVittixGridAdapter.CreateForGrid(gridDies);
   PopulateCombos;
   ReloadData;
 end;
@@ -213,7 +227,7 @@ end;
 procedure TfrmFlatbedDieRegister.ReloadData;
 var
   Filter: TFlatbedDieSearchFilter;
-  I, Row: Integer;
+  I, Row, ExactRow: Integer;
   Die: TFlatbedDie;
   BiCount: Integer;
 begin
@@ -238,14 +252,18 @@ begin
     for I := 0 to gridDies.ColCount - 1 do
       gridDies.Cells[I, 1] := '';
     lblCount.Caption := 'Showing 0 flatbed tooling(s)';
+    FEnhancedGrid.SyncFromLegacy;
     Exit;
   end;
 
   BiCount := 0;
+  ExactRow := -1;
   for I := 0 to FDieList.Count - 1 do
   begin
     Row := I + 1;
     Die := FDieList[I];
+    if SameText(Trim(Filter.SearchText), Trim(Die.SerialNo)) then
+      ExactRow := Row;
 
     gridDies.Cells[0, Row] := Die.SerialNo;
     gridDies.Cells[1, Row] := Die.Category;
@@ -267,7 +285,27 @@ begin
     gridDies.Cells[9, Row] := Die.Description;
   end;
 
+  if ExactRow >= 1 then
+    gridDies.Row := ExactRow;
+
   lblCount.Caption := Format('Showing %d flatbed tooling(s) (%d bi-directional)', [FDieList.Count, BiCount]);
+  FEnhancedGrid.SyncFromLegacy;
+end;
+
+procedure TfrmFlatbedDieRegister.SearchKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+var
+  Die: TFlatbedDie;
+begin
+  if (Key = VK_RETURN) and not FIsSmartSearchActive then
+  begin
+    if GetSelectedDie(Die) then
+      if SameText(Trim(edtSearch.Text), Trim(Die.SerialNo)) then
+      begin
+        Key := 0;
+        btnViewClick(Sender);
+      end;
+  end;
 end;
 
 procedure TfrmFlatbedDieRegister.FilterChange(Sender: TObject);
@@ -324,6 +362,7 @@ begin
     for I := 0 to gridDies.ColCount - 1 do
       gridDies.Cells[I, 1] := '';
     lblCount.Caption := Format('No flatbed tooling matched %.3f x %.3f mm (+/- %.3f mm)', [TargetAround, TargetAcross, Tol]);
+    FEnhancedGrid.SyncFromLegacy;
     Exit;
   end;
 
@@ -359,6 +398,7 @@ begin
   end;
 
   lblCount.Caption := Format('Found %d matching tooling(s) (%d rotated fits) for %.3f x %.3f mm', [FMatchList.Count, BiCount, TargetAround, TargetAcross]);
+  FEnhancedGrid.SyncFromLegacy;
 end;
 
 procedure TfrmFlatbedDieRegister.btnClearSmartSearchClick(Sender: TObject);
@@ -612,6 +652,76 @@ begin
     end;
   finally
     SaveDlg.Free;
+  end;
+end;
+
+procedure TfrmFlatbedDieRegister.btnAuditHistoryClick(Sender: TObject);
+var
+  Die: TFlatbedDie;
+  Entries: TList<TFlatbedDieAuditEntry>;
+  Dialog: TForm;
+  Grid: TStringGrid;
+  CloseButton: TButton;
+  I: Integer;
+begin
+  if not GetSelectedDie(Die) then
+  begin
+    MessageDlg('Select a flatbed die to view its audit history.', mtInformation, [mbOK], 0);
+    Exit;
+  end;
+  Entries := FFlatbedService.GetFlatbedDieAuditHistory(Die.ID);
+  try
+    Dialog := TForm.Create(Self);
+    try
+      Dialog.Caption := 'Audit History — ' + Die.SerialNo;
+      Dialog.Width := 1000;
+      Dialog.Height := 420;
+      Dialog.Position := poOwnerFormCenter;
+      Dialog.BorderStyle := bsSizeable;
+      Grid := TStringGrid.Create(Dialog);
+      Grid.Parent := Dialog;
+      Grid.Align := alClient;
+      Grid.FixedRows := 1;
+      Grid.FixedCols := 0;
+      Grid.ColCount := 7;
+      Grid.RowCount := Max(2, Entries.Count + 1);
+      Grid.Options := [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goRowSelect];
+      Grid.Cells[0, 0] := 'Date / Time';
+      Grid.Cells[1, 0] := 'Action';
+      Grid.Cells[2, 0] := 'Field';
+      Grid.Cells[3, 0] := 'Old Value';
+      Grid.Cells[4, 0] := 'New Value';
+      Grid.Cells[5, 0] := 'User';
+      Grid.Cells[6, 0] := 'Details';
+      Grid.ColWidths[0] := 135;
+      Grid.ColWidths[1] := 120;
+      Grid.ColWidths[2] := 110;
+      Grid.ColWidths[3] := 130;
+      Grid.ColWidths[4] := 130;
+      Grid.ColWidths[5] := 105;
+      Grid.ColWidths[6] := 250;
+      for I := 0 to Entries.Count - 1 do
+      begin
+        Grid.Cells[0, I + 1] := FormatDateTime('yyyy-mm-dd hh:nn:ss', Entries[I].ChangedAt);
+        Grid.Cells[1, I + 1] := Entries[I].Action;
+        Grid.Cells[2, I + 1] := Entries[I].FieldName;
+        Grid.Cells[3, I + 1] := Entries[I].OldValue;
+        Grid.Cells[4, I + 1] := Entries[I].NewValue;
+        Grid.Cells[5, I + 1] := Entries[I].ChangedBy;
+        Grid.Cells[6, I + 1] := Entries[I].Details;
+      end;
+      CloseButton := TButton.Create(Dialog);
+      CloseButton.Parent := Dialog;
+      CloseButton.Align := alBottom;
+      CloseButton.Height := 36;
+      CloseButton.Caption := 'Close';
+      CloseButton.ModalResult := mrOk;
+      Dialog.ShowModal;
+    finally
+      Dialog.Free;
+    end;
+  finally
+    Entries.Free;
   end;
 end;
 

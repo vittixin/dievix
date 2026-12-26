@@ -185,6 +185,15 @@ object frmMain: TfrmMain
       TabOrder = 10
       OnClick = btnBackupClick
     end
+    object btnUserAccess: TButton
+      Left = 12
+      Top = 466
+      Width = 176
+      Height = 36
+      Caption = '  User Access Management'
+      TabOrder = 11
+      OnClick = btnUserAccessClick
+    end
   end
   object pnlContent: TPanel
     Left = 200

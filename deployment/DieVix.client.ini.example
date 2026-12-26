@@ -1,0 +1,11 @@
+[Database]
+Mode=Server
+Server=DIEVIX-SERVER
+Port=3050
+Database=DIEVIX
+UserName=dievix_operator
+Password=
+; Client DLL architecture must match DieVix.exe, not the server architecture.
+VendorLib=C:\DieVix\Firebird\fbclient.dll
+CharacterSet=UTF8
+Timeout=15

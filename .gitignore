@@ -25,4 +25,5 @@ tmp/
 # Configuration
 DieVix.ini
 DieVixTests.ini
+DieVixAdmin.ini
 

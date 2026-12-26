@@ -107,7 +107,6 @@ type
     function ResolveActiveReportsPath: string;
     function GetDefaultBackupFolder: string;
     function ValidateReportTemplateJson(const AJsonContent: string; out ATitle: string; out AError: string): Boolean;
-    function GetCurrentOperator: string;
   public
     constructor Create(const AReportsPath: string = ''; const ABackupRootPath: string = '');
     destructor Destroy; override;
@@ -241,18 +240,6 @@ begin
   end;
 end;
 
-function TDieVixBackupService.GetCurrentOperator: string;
-var
-  Buf: array[0..255] of Char;
-  Len: Cardinal;
-begin
-  Len := Length(Buf);
-  if Winapi.Windows.GetUserName(Buf, Len) then
-    Result := Trim(string(Buf))
-  else
-    Result := 'OPERATOR';
-end;
-
 function TDieVixBackupService.ResolveActiveReportsPath: string;
 var
   ExeDir, Cand: string;
@@ -290,6 +277,12 @@ begin
     Exit(TPath.GetFullPath(FBackupRootPath));
   end;
 
+  var Cfg := TDieVixConnectionManager.Instance.Config;
+  if Cfg.IsLocal and (Cfg.ServerBackupDirectory <> '') then
+  begin
+    ForceDirectories(Cfg.ServerBackupDirectory);
+    Exit(TPath.GetFullPath(Cfg.ServerBackupDirectory));
+  end;
   ExeDir := ExtractFilePath(ParamStr(0));
   Cand := TPath.Combine(ExeDir, 'backups');
   if not DirectoryExists(Cand) then
@@ -367,6 +360,7 @@ begin
   LogList := TList<string>.Create;
   FCurrentLogList := LogList;
   try
+    TDieVixConnectionManager.Instance.RequireAdministrator;
     Cfg := TDieVixConnectionManager.Instance.Config;
     if (Cfg.Database = '') then
     begin
@@ -374,13 +368,26 @@ begin
       Exit;
     end;
 
-    if (ADestFilePath <> '') then
+    if not Cfg.IsLocal then
+    begin
+      TargetFile := Trim(ADestFilePath);
+      if TargetFile = '' then
+      begin
+        if Trim(Cfg.ServerBackupDirectory) = '' then
+          raise Exception.Create('Configure Administration.ServerBackupDirectory for remote server backups.');
+        TargetFile := TPath.Combine(Cfg.ServerBackupDirectory,
+          'DieVix_DB_' + FormatDateTime('yyyymmdd_hhnnss_zzz', Now) + '.fbk');
+      end;
+      if not TPath.IsPathRooted(TargetFile) or TargetFile.StartsWith('\\') then
+        raise Exception.Create('Use an absolute backup path on the Firebird server local disk.');
+    end
+    else if (ADestFilePath <> '') then
       TargetFile := TPath.GetFullPath(ADestFilePath)
     else
       TargetFile := TPath.Combine(GetDefaultBackupFolder,
-        'DieVix_DB_' + FormatDateTime('YYYYMMDD_HHNNSS', Now) + '.fbk');
+        'DieVix_DB_' + FormatDateTime('YYYYMMDD_HHNNSS_zzz', Now) + '.fbk');
 
-    ForceDirectories(ExtractFilePath(TargetFile));
+    if Cfg.IsLocal then ForceDirectories(ExtractFilePath(TargetFile));
     EmitLog('Initializing Firebird database backup...', LogList);
     EmitLog('Source Database: ' + Cfg.Database, LogList);
     EmitLog('Target Backup Archive: ' + TargetFile, LogList);
@@ -397,16 +404,21 @@ begin
     Backup := TFDIBBackup.Create(nil);
     try
       Backup.DriverLink := DriverLink;
-      Backup.Protocol := ipTCPIP;
-      if (Cfg.Server <> '') and not SameText(Cfg.Server, 'localhost') then
-        Backup.Host := Cfg.Server
+      if Cfg.Mode = cmEmbedded then
+        Backup.Protocol := ipLocal
       else
-        Backup.Host := 'localhost';
+      begin
+        Backup.Protocol := ipTCPIP;
+        if (Cfg.Server <> '') and not SameText(Cfg.Server, 'localhost') then
+          Backup.Host := Cfg.Server
+        else
+          Backup.Host := 'localhost';
 
-      if (Cfg.Port > 0) then
-        Backup.Port := Cfg.Port
-      else
-        Backup.Port := 3050;
+        if (Cfg.Port > 0) then
+          Backup.Port := Cfg.Port
+        else
+          Backup.Port := 3050;
+      end;
 
       Backup.UserName := Cfg.UserName;
       Backup.Password := Cfg.Password;
@@ -428,12 +440,15 @@ begin
         DriverLink.Free;
     end;
 
-    if FileExists(TargetFile) then
+    if not Cfg.IsLocal or FileExists(TargetFile) then
     begin
       Result.Success := True;
       Result.BackupType := btDatabaseFbk;
       Result.TargetFilePath := TargetFile;
-      Result.FileSizeBytes := TFile.GetSize(TargetFile);
+      if Cfg.IsLocal then
+        Result.FileSizeBytes := TFile.GetSize(TargetFile)
+      else
+        Result.FileSizeBytes := -1; // Service completed; file size is not available on this PC.
       Result.ItemCount := 1;
       Result.DurationMs := Round((Now - Stopwatch) * 86400000.0);
       EmitLog(Format('Database backup completed successfully. Size: %d bytes (Duration: %d ms)',
@@ -474,8 +489,15 @@ begin
   Stopwatch := Now;
   LogList := TList<string>.Create;
   try
+    TDieVixConnectionManager.Instance.RequireAdministrator;
     Cfg := TDieVixConnectionManager.Instance.Config;
-    SourceFile := TPath.GetFullPath(Cfg.Database);
+    if not Cfg.IsLocal then
+      raise Exception.Create('Physical backup must run on the Firebird server. Use a logical server backup from this client.');
+    SourceFile := string(TDieVixConnectionManager.Instance.GetConnection.ExecSQLScalar(
+      'SELECT MON$DATABASE_NAME FROM MON$DATABASE'));
+    if not TPath.IsPathRooted(SourceFile) then
+      raise Exception.Create('Configure Administration.LocalDatabasePath for physical backups of an aliased database.');
+    SourceFile := TPath.GetFullPath(SourceFile);
     if not FileExists(SourceFile) then
     begin
       Result.ErrorMessage := 'Database file not found: ' + SourceFile;
@@ -557,6 +579,10 @@ begin
   LogList := TList<string>.Create;
   FCurrentLogList := LogList;
   try
+    TDieVixConnectionManager.Instance.RequireAdministrator;
+    Cfg := TDieVixConnectionManager.Instance.Config;
+    if not Cfg.IsLocal then
+      raise Exception.Create('Run database restore on the Firebird server using its administrator configuration.');
     SourceFbk := TPath.GetFullPath(ABackupFbkPath);
     if not FileExists(SourceFbk) then
     begin
@@ -566,7 +592,10 @@ begin
 
     TargetDb := TPath.GetFullPath(ATargetDbPath);
     Cfg := TDieVixConnectionManager.Instance.Config;
-    if SameFileName(TargetDb, TPath.GetFullPath(Cfg.Database)) or
+    if SameFileName(TargetDb, string(TDieVixConnectionManager.Instance.GetConnection.ExecSQLScalar(
+        'SELECT MON$DATABASE_NAME FROM MON$DATABASE'))) or
+      ((Cfg.LocalDatabasePath <> '') and SameFileName(TargetDb, TPath.GetFullPath(Cfg.LocalDatabasePath))) or
+      SameFileName(TargetDb, TPath.GetFullPath(Cfg.Database)) or
       SameFileName(TargetDb, TPath.GetFullPath(TDieVixConnectionManager.Instance.GetConnection.Params.Database)) then
       raise Exception.Create('Cannot restore over the connected database. Connect to a different database first.');
 
@@ -594,16 +623,21 @@ begin
     Restore := TFDIBRestore.Create(nil);
     try
       Restore.DriverLink := DriverLink;
-      Restore.Protocol := ipTCPIP;
-      if (Cfg.Server <> '') and not SameText(Cfg.Server, 'localhost') then
-        Restore.Host := Cfg.Server
+      if Cfg.Mode = cmEmbedded then
+        Restore.Protocol := ipLocal
       else
-        Restore.Host := 'localhost';
+      begin
+        Restore.Protocol := ipTCPIP;
+        if (Cfg.Server <> '') and not SameText(Cfg.Server, 'localhost') then
+          Restore.Host := Cfg.Server
+        else
+          Restore.Host := 'localhost';
 
-      if (Cfg.Port > 0) then
-        Restore.Port := Cfg.Port
-      else
-        Restore.Port := 3050;
+        if (Cfg.Port > 0) then
+          Restore.Port := Cfg.Port
+        else
+          Restore.Port := 3050;
+      end;
 
       Restore.UserName := Cfg.UserName;
       Restore.Password := Cfg.Password;
@@ -1082,6 +1116,9 @@ begin
   LogList := TList<string>.Create;
   TempDir := TPath.Combine(TPath.GetTempPath, 'DieVix_FullBackup_' + FormatDateTime('YYYYMMDD_HHNNSS_zzz', Now));
   try
+    TDieVixConnectionManager.Instance.RequireAdministrator;
+    if not TDieVixConnectionManager.Instance.Config.IsLocal then
+      raise Exception.Create('Run full-system database bundles on the Firebird server. Report-only backups can run on this PC.');
     if (ADestZipPath <> '') then
       TargetZip := TPath.GetFullPath(ADestZipPath)
     else
@@ -1122,7 +1159,7 @@ begin
     if (AOperatorName <> '') then
       Operator := AOperatorName
     else
-      Operator := GetCurrentOperator;
+      Operator := GetCurrentAppUser;
 
     ManifestObj := TJSONObject.Create;
     try
@@ -1212,6 +1249,7 @@ function TDieVixBackupService.RestoreFullSystem(
 ): TRestoreResult;
 var
   SourceZip, TempDir, ManifestFile, FbkExtracted, TargetDb, TargetRep: string;
+  EntryName, NormalizedEntry, ResolvedEntry, TempRoot: string;
   Zip: TZipFile;
   Stopwatch: TDateTime;
   LogList: TList<string>;
@@ -1232,6 +1270,9 @@ begin
   RestoredCount := 0;
   TempDir := TPath.Combine(TPath.GetTempPath, 'DieVix_FullRestore_' + FormatDateTime('YYYYMMDD_HHNNSS_zzz', Now));
   try
+    TDieVixConnectionManager.Instance.RequireAdministrator;
+    if not TDieVixConnectionManager.Instance.Config.IsLocal then
+      raise Exception.Create('Run full-system database bundles on the Firebird server. Report-only backups can run on this PC.');
     SourceZip := TPath.GetFullPath(ASourceBundlePath);
     if not FileExists(SourceZip) then
     begin
@@ -1256,6 +1297,22 @@ begin
     Zip := TZipFile.Create;
     try
       Zip.Open(SourceZip, zmRead);
+      TempRoot := IncludeTrailingPathDelimiter(TPath.GetFullPath(TempDir));
+      for I := 0 to Zip.FileCount - 1 do
+      begin
+        EntryName := Zip.FileNames[I];
+        if TPath.IsPathRooted(EntryName) then
+          raise Exception.Create('Unsafe archive entry (rooted path): ' + EntryName);
+
+        NormalizedEntry := EntryName.Replace('\', '/');
+        if (NormalizedEntry = '..') or NormalizedEntry.StartsWith('../') or
+           NormalizedEntry.EndsWith('/..') or NormalizedEntry.Contains('/../') then
+          raise Exception.Create('Unsafe archive entry (path traversal): ' + EntryName);
+
+        ResolvedEntry := TPath.GetFullPath(TPath.Combine(TempDir, NormalizedEntry));
+        if not ResolvedEntry.StartsWith(TempRoot, True) then
+          raise Exception.Create('Unsafe archive entry (escapes extraction root): ' + EntryName);
+      end;
       Zip.ExtractAll(TempDir);
       Zip.Close;
     finally
