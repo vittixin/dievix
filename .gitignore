@@ -27,3 +27,9 @@ DieVix.ini
 DieVixTests.ini
 DieVixAdmin.ini
 
+
+# Local tooling (not part of the Delphi app)
+.commandcode/
+node_modules/
+package.json
+package-lock.json
